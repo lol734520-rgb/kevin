@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "Кевин",
+  "short_name": "Кевин",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#11131b",
+  "background_color": "#11131b",
+  "icons": [
+    {"src": "icons/kevin-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icons/kevin-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

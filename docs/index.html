@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="description" content="Кевин, чат и голосовые ответы.">
+  <meta name="theme-color" content="#11131b">
+  <title>Кевин — рабочее пространство</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/kevin-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#message">К сообщению</a>
+  <div class="shell">
+    <aside class="rail" aria-label="Режимы Кевина">
+      <a class="brand" href="./" aria-label="Кевин, главная"><span class="brand-mark" aria-hidden="true">К</span><strong>Кевин</strong></a>
+      <button type="button" class="button secondary" id="open-history" aria-haspopup="dialog">Чаты</button>
+      <nav class="tabs chat-history" id="desktop-history" aria-label="История чатов">
+        <button type="button" class="button secondary new-chat">＋ Новый чат</button>
+        <div class="chat-list" aria-label="Чаты"></div>
+      </nav>
+      
+    </aside>
+    <main>
+      <header class="topbar">
+        <span id="section-title">Новый чат</span>
+        <div class="top-actions">
+          <button type="button" class="button secondary" id="install" hidden>Установить</button>
+          <button type="button" class="button secondary" id="settings">Настройки</button>
+        </div>
+      </header>
+      <div class="workspace">
+        <section class="conversation" aria-label="Переписка">
+          <div class="scroll" id="scroll">
+            <section class="welcome" id="welcome">
+              <div class="orbit" aria-hidden="true"><span></span></div>
+              <h1>Чем займёмся?</h1>
+              <p id="welcome-note">Задай вопрос, попроси помочь с текстом или прикрепи фото.</p>
+              <div class="suggestions" aria-label="Примеры команд">
+                <button type="button" data-prompt="Объясни простыми словами, как " data-mode="chat"><span class="suggestion-icon" aria-hidden="true">?</span><strong>Задать вопрос</strong><small>Разобраться в теме</small></button>
+                <button type="button" data-prompt="Помоги написать " data-mode="chat"><span class="suggestion-icon note-icon" aria-hidden="true">≡</span><strong>Написать текст</strong><small>Сообщения и черновики</small></button>
+                <button type="button" id="welcome-photo" hidden><span class="suggestion-icon photo-icon" aria-hidden="true">▧</span><strong>Разобрать фото</strong><small>Выбрать изображение</small></button>
+              </div>
+            </section>
+            <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+          </div>
+          <div class="composer-area">
+            <form id="composer" class="composer">
+              <label class="sr-only" for="message">Сообщение или задача</label>
+              <div id="attachment" class="attachment" hidden>
+                <img id="attachment-preview" alt="Прикреплённое фото">
+                <div><strong id="attachment-name"></strong><small>Анализ в браузере</small></div>
+                <button class="dismiss" type="button" id="remove-photo" aria-label="Убрать фото">×</button>
+              </div>
+              <textarea rows="2" id="message" maxlength="2800" placeholder="Напиши Кевину…"></textarea>
+              <div class="composer-bar">
+                <div class="compose-tools">
+                  <button type="button" class="button secondary" id="attach" hidden>Фото</button>
+                  <input type="file" id="photo-file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+                </div>
+                <div class="submit-group">
+                  <button type="button" id="stop" class="button secondary" hidden>Остановить</button>
+                  <button type="submit" class="button primary" id="send" disabled>Отправить</button>
+                </div>
+              </div>
+            </form>
+            <p class="hint" id="hint" aria-live="polite"></p>
+          </div>
+        </section>
+        
+      </div>
+    </main>
+  </div>
+  <dialog id="history-dialog">
+    <div class="dialog-top">
+      <h2>Чаты</h2>
+      <button type="button" class="dismiss" id="close-history" aria-label="Закрыть список чатов">×</button>
+    </div>
+    <button type="button" class="button secondary new-chat">＋ Новый чат</button>
+    <div class="chat-list" aria-label="Чаты"></div>
+  </dialog>
+  <dialog id="settings-dialog">
+    <div class="dialog-top"><h2>Настройки</h2><button class="dismiss" type="button" id="dismiss-settings" aria-label="Закрыть">×</button></div>
+    <fieldset class="settings-group">
+      <legend>Голос <span class="beta">Бета</span></legend>
+      <label class="checkbox"><input type="checkbox" id="speak-replies">Озвучивать текстовые ответы</label>
+      <label for="browser-voice">Голос браузера</label>
+      <select id="browser-voice"><option value="">По умолчанию</option></select>
+      <div class="sliders">
+        <label for="speech-rate">Темп <output id="speech-rate-value" for="speech-rate"></output></label>
+        <input type="range" id="speech-rate" min="75" max="130" step="5" value="95">
+        <label for="speech-volume">Громкость <output id="speech-volume-value" for="speech-volume"></output></label>
+        <input type="range" id="speech-volume" min="0" max="100" step="5" value="100">
+      </div>
+      <p id="voice-help">Озвучка ответов работает без микрофона.</p>
+      <div class="dialog-actions">
+        <button class="button secondary" type="button" id="test-voice">Проверить голос</button>
+        <button class="button secondary" type="button" id="stop-voice">Остановить звук</button>
+      </div>
+    </fieldset>
+    <fieldset class="settings-group">
+      <legend>Чат</legend>
+      <label class="checkbox"><input type="checkbox" id="large-text">Крупный текст</label>
+      <label class="checkbox"><input type="checkbox" id="enter-sends">Отправлять по Enter</label>
+      <p>История хранится в этом браузере.</p>
+    </fieldset>
+  </dialog>
+</body>
+</html>

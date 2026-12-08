@@ -1,0 +1,86 @@
+name: Publish Kevin
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kevin-production
+  cancel-in-progress: false
+
+jobs:
+  worker:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Deploy secret and Worker together
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          KEVIN_BROWSER_API_KEY: ${{ secrets.KEVIN_BROWSER_API_KEY }}
+          PAGES_ORIGIN: ${{ vars.KEVIN_PAGES_ORIGIN }}
+          WORKER_URL: ${{ vars.KEVIN_WORKER_URL }}
+        shell: bash
+        run: |
+          set -eu
+          : "${CLOUDFLARE_API_TOKEN:?Set the Cloudflare token in GitHub Secrets}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Set the Cloudflare account ID in GitHub Variables}"
+          : "${KEVIN_BROWSER_API_KEY:?Set the chat key in GitHub Secrets}"
+          node --input-type=module -e '
+            const origin = new URL(process.env.PAGES_ORIGIN);
+            const api = new URL(process.env.WORKER_URL);
+            if (origin.protocol !== "https:" || origin.origin !== process.env.PAGES_ORIGIN
+              || api.protocol !== "https:" || api.origin !== process.env.WORKER_URL
+              || !/^kevin-chat\.[a-z0-9-]+\.workers\.dev$/.test(api.hostname)) {
+              throw new Error("Set HTTPS origins in KEVIN_PAGES_ORIGIN and KEVIN_WORKER_URL");
+            }'
+          umask 077
+          secret_file=$(mktemp "$RUNNER_TEMP/kevin-secret.XXXXXX")
+          trap 'rm -f -- "$secret_file"' EXIT
+          node --input-type=module -e '
+            import {writeFileSync} from "node:fs";
+            writeFileSync(process.argv[1], JSON.stringify({KEVIN_BROWSER_API_KEY: process.env.KEVIN_BROWSER_API_KEY}));
+          ' "$secret_file"
+          unset KEVIN_BROWSER_API_KEY
+          npx --yes wrangler@4.172.0 deploy --secrets-file "$secret_file" --var "PAGES_ORIGIN:$PAGES_ORIGIN"
+          curl --silent --show-error --retry 4 --retry-all-errors --fail --max-time 10 --output /dev/null \
+            --request OPTIONS --header "Origin: $PAGES_ORIGIN" "$WORKER_URL/api/chat"
+
+  pages:
+    needs: worker
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@v5
+      - name: Write public API address
+        env:
+          WORKER_URL: ${{ vars.KEVIN_WORKER_URL }}
+        run: |
+          node --input-type=module -e '
+            import {writeFileSync} from "node:fs";
+            const endpoint = new URL("/api/chat", process.env.WORKER_URL);
+            writeFileSync("docs/config.js", "window.KEVIN_CHAT_API = " + JSON.stringify(endpoint.href) + ";\n");
+          '
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs
+      - uses: actions/deploy-pages@v4
+        id: deployment
