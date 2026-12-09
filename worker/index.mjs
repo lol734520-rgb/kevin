@@ -108,7 +108,8 @@ function streamAnswer(body, history, controller, timeout, sources) {
       if (!finished || !raw.trim()) throw new Error("Incomplete answer");
       yield {answer: (intro + answerText(raw)).slice(0, 8000), ...(sources ? {sources} : {})};
     } catch {
-      yield {error: controller.signal.aborted ? "API не успел ответить." : "Ответ прервался. Попробуй отправить сообщение ещё раз."};
+      yield {error: controller.signal.aborted ? "API не успел ответить." : "Ответ прервался. Попробуй отправить сообщение ещё раз.",
+        ...(sources ? {sources} : {})};
     } finally {
       clearTimeout(timeout);
       await upstream.cancel().catch(() => {});
@@ -216,6 +217,7 @@ async function onlineChat(request, env) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 55000);
   let streaming = false;
+  const providerError = (status, error) => json(status, {error, ...(sources ? {sources} : {})});
   try {
     const reply = await fetch(LENEC, {
       method: "POST",
@@ -231,25 +233,25 @@ async function onlineChat(request, env) {
       signal: controller.signal,
     });
     if (reply.status === 401 || reply.status === 403) {
-      return json(502, {error: "API отклонил сохранённый серверный ключ."});
+      return providerError(502, "API отклонил сохранённый серверный ключ.");
     }
-    if (reply.status === 429) return json(429, {error: "API ограничил запрос. Проверь лимит или баланс ключа."});
-    if (!reply.ok) return json(502, {error: "API вернул ошибку HTTP " + reply.status + "."});
+    if (reply.status === 429) return providerError(429, "API ограничил запрос. Проверь лимит или баланс ключа.");
+    if (!reply.ok) return providerError(502, "API вернул ошибку HTTP " + reply.status + ".");
     if (input.stream === true && reply.body && reply.headers.get("Content-Type")?.includes("text/event-stream")) {
       streaming = true;
       return streamAnswer(reply.body, history, controller, timeout, sources);
     }
     const result = await reply.json();
     const rawAnswer = result?.choices?.[0]?.message?.content;
-    if (typeof rawAnswer !== "string" || !rawAnswer.trim()) return json(502, {error: "API не прислал текст ответа."});
+    if (typeof rawAnswer !== "string" || !rawAnswer.trim()) return providerError(502, "API не прислал текст ответа.");
     return chatAnswer(answerText(rawAnswer), history, sources);
   } catch (error) {
-    if (controller.signal.aborted) return json(504, {error: "API не успел ответить. Попробуй ещё раз."});
+    if (controller.signal.aborted) return providerError(504, "API не успел ответить. Попробуй ещё раз.");
     const detail = String(error?.message || "");
     const failure = /network|connect|fetch|socket|tls/i.test(detail) ? "upstream-network"
       : /redirect/i.test(detail) ? "upstream-redirect" : /JSON|parse/i.test(detail) ? "upstream-json" : "worker-runtime";
     console.error("API request failed:", failure, error?.name || "Error");
-    return json(502, {error: "Не удалось связаться с API."});
+    return providerError(502, "Не удалось связаться с API.");
   } finally {
     if (!streaming) clearTimeout(timeout);
   }

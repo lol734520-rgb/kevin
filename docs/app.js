@@ -294,7 +294,7 @@ async function sendToServer(data, signal, onDelta) {
           buffer = buffer.slice(newline + 1);
           if (!line) continue;
           const event = JSON.parse(line);
-          if (event.error) throw new Error(event.error);
+          if (event.error) throw Object.assign(new Error(event.error), {sources: event.sources});
           if (typeof event.answer === "string") return event;
           if (typeof event.delta === "string") onDelta(event.delta);
         }
@@ -305,7 +305,7 @@ async function sendToServer(data, signal, onDelta) {
     }
   }
   const result = await reply.json().catch(() => ({}));
-  if (!reply.ok) throw new Error(result.error || "Кевин не смог выполнить запрос.");
+  if (!reply.ok) throw Object.assign(new Error(result.error || "Кевин не смог выполнить запрос."), {sources: result.sources});
   return result;
 }
 
@@ -535,7 +535,7 @@ async function sendDirect(text, search = searchEnabled || wantsWebSearch(text)) 
     fault = controller.signal.aborted
       ? (controller.signal.reason === "timeout" ? "Истекло время ожидания ответа." : "Ответ отменён.")
       : (error instanceof TypeError ? "Не удалось связаться с API из браузера." : error.message);
-    const notice = appendEntry("event", fault + " ");
+    const notice = appendEntry("event", fault + " ", error.sources);
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "button secondary retry-answer";
