@@ -168,12 +168,24 @@ function relevantText(content, query) {
     return text.match(/[\s\S]{1,1100}/g) || [];
   });
   const queryTerms = terms(query);
+  const releaseOverview = queryTerms.has("release-update")
+    ? blocks.findLastIndex((block) => /summary.{0,30}release highlights|release highlights|главные новшества|основные изменения/i.test(block)
+      && block.length < 200)
+    : -1;
   const ranked = blocks.map((block, index) => {
     const words = terms(block);
     const topical = [...queryTerms].filter((word) => words.has(word)).length;
     const score = topical * 10 + Math.min(block.length, 500) / 500;
     return {index, block, score};
   }).sort((a, b) => b.score - a.score || a.index - b.index);
+  if (releaseOverview !== -1) {
+    const overview = blocks.slice(releaseOverview + 1, releaseOverview + 26)
+      .filter((block) => block.length > 30).join("\n\n").slice(0, 3600);
+    if (overview.length > 180) {
+      return blocks[releaseOverview] + "\n\n" + overview + "\n\n[… фрагменты страницы …]\n\n"
+        + ranked.slice(0, 2).map(({block}) => block).join("\n\n");
+    }
+  }
   const selected = new Set(ranked.slice(0, 4).map(({index}) => index));
   for (const {index} of ranked.slice(0, 3)) {
     if (blocks[index + 1]?.length > 100) selected.add(index + 1);
