@@ -61,7 +61,12 @@ const XML_ENTITIES = {amp: "&", lt: "<", gt: ">", quot: '"', apos: "'"};
 function rssField(item, name) {
   const raw = item.match(new RegExp("<" + name + ">([\\s\\S]*?)</" + name + ">", "i"))?.[1]?.trim() || "";
   if (raw.startsWith("<![CDATA[") && raw.endsWith("]]>")) return raw.slice(9, -3);
-  return raw.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (original, entity) => {
+  return decodeEntities(raw);
+}
+
+function decodeEntities(value) {
+  return value.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (original, entity) => {
+    if (entity.toLowerCase() === "nbsp") return " ";
     if (entity[0] !== "#") return XML_ENTITIES[entity.toLowerCase()] ?? original;
     const hex = entity[1].toLowerCase() === "x";
     const code = Number.parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10);
@@ -131,21 +136,31 @@ async function tavily(query, key) {
 }
 
 function terms(text) {
-  return new Set((text.toLowerCase().replaceAll("ё", "е").match(/[\p{L}\p{N}][\p{L}\p{N}.-]{2,}/gu) || [])
+  const normalized = text.toLowerCase().replaceAll("ё", "е")
+    .replace(/f[-‑– ]?(?:строк[а-я]*|strings?)/gu, "f-string");
+  return new Set((normalized.match(/[\p{L}][\p{L}\p{N}.-]{2,}|\d+(?:\.\d+)+|\d{2,}/gu) || [])
     .map((word) => word.replace(/[.-]+$/, ""))
     .filter((word) => !/^(?:это|как|для|что|где|про|или|когда|какие|почему|можно|найди|скажи|расскажи|официальн.*|the|and|for|how|what|with|about|latest)$/.test(word))
     .map((word) => /[а-я]/.test(word) && word.length > 5 ? word.slice(0, -2) : word));
 }
 
 function relevantText(content, query) {
-  const blocks = content.trim().split(/\n\s*\n/).flatMap((block) => block.match(/[\s\S]{1,1200}/g) || []);
+  const blocks = decodeEntities(content).split(/\n\s*\n/).flatMap((block) => {
+    const text = block.replace(/\s+/g, " ").trim();
+    return text.match(/[\s\S]{1,1100}/g) || [];
+  });
   const queryTerms = terms(query);
   const ranked = blocks.map((block, index) => {
     const words = terms(block);
-    const score = [...queryTerms].filter((word) => words.has(word)).length;
+    const topical = [...queryTerms].filter((word) => words.has(word)).length;
+    const score = topical * 10 + Math.min(block.length, 500) / 500;
     return {index, block, score};
   }).sort((a, b) => b.score - a.score || a.index - b.index);
-  return [...new Set([0, ...ranked.slice(0, 5).map(({index}) => index)])].sort((a, b) => a - b)
+  const selected = new Set(ranked.slice(0, 4).map(({index}) => index));
+  for (const {index} of ranked.slice(0, 3)) {
+    if (blocks[index + 1]?.length > 100) selected.add(index + 1);
+  }
+  return [...selected].sort((a, b) => a - b)
     .map((index) => blocks[index]).join("\n\n[… фрагмент страницы …]\n\n");
 }
 
@@ -181,18 +196,20 @@ async function readPage(candidate, query) {
 }
 
 async function readHtml(candidate, query) {
-  const parts = {body: "", main: "", article: "", title: ""};
+  const parts = {body: "", main: "", article: ""};
   const capture = (name) => ({
     text(chunk) {
       if (parts[name].length < 300000) parts[name] += chunk.text;
     },
   });
   let published = "";
+  let pageTitle = "";
   const rewriter = new HTMLRewriter();
   for (const selector of ["script", "style", "noscript", "svg", "nav", "footer", "aside", "[hidden]"]) {
     rewriter.on(selector, {element(element) { element.remove(); }});
   }
   for (const name of Object.keys(parts)) rewriter.on(name, capture(name));
+  rewriter.on("head > title", {text(chunk) { pageTitle += chunk.text; }});
   // Preserve paragraph boundaries in the extracted text.
   for (const tag of ["p", "h1", "h2", "h3", "h4", "pre", "li", "tr", "br"]) {
     rewriter.on(tag, {
@@ -217,9 +234,9 @@ async function readHtml(candidate, query) {
       return rewriter.transform(response);
     },
   });
-  const content = [parts.article, parts.main, parts.body].map((part) => part.trim())
+  const content = [parts.main, parts.article, parts.body].map((part) => part.trim())
     .find((part) => part.length >= 240);
-  const title = (parts.title.trim() || candidate.title || candidate.url.hostname)
+  const title = decodeEntities(pageTitle.trim() || candidate.title || candidate.url.hostname)
     .replace(/\s+/g, " ").slice(0, 180);
   if (!content || /^(?:just a moment|access denied|attention required|security check|page not found|verify you are human)\b/i.test(title)) return null;
   const date = published.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
@@ -233,7 +250,8 @@ export async function researchWeb(message, tavilyKey) {
     const url = publicUrl(link.replace(/[),.!?\]»]+$/, ""));
     if (url) given.set(url.href, {url});
   }
-  const query = webQuery(message.replace(/https?:\/\/[^\s<>"`]+/gi, " "));
+  const context = message.replace(/https?:\/\/[^\s<>"`]+/gi, " ");
+  const query = given.size ? context : webQuery(context);
   if (links.length && !given.size) return [];
   if (!given.size && !query) return [];
   if (!given.size && tavilyKey) {
@@ -246,10 +264,15 @@ export async function researchWeb(message, tavilyKey) {
     if (results.every(({status}) => status === "rejected")) throw new Error("Search providers unavailable");
     const [web, wiki] = results.map((result) => result.value || []);
     const words = terms(query);
+    const years = [...words].filter((word) => /^\d{2,4}$/.test(word));
     const score = ({title}) => [...terms(title)].filter((word) => words.has(word)).length;
-    candidates = chooseCandidates([...web, ...wiki].sort((a, b) => score(b) - score(a)));
+    const matchingWiki = wiki.filter(({title}) => {
+      const year = title.match(/\((\d{2,4})\)/)?.[1];
+      return !year || !years.length || years.includes(year);
+    });
+    candidates = chooseCandidates([...web, ...matchingWiki].sort((a, b) => score(b) - score(a)));
   }
-  const results = await Promise.allSettled(candidates.map((candidate) => readPage(candidate, query)));
+  const results = await Promise.allSettled(candidates.map((candidate) => readPage(candidate, context)));
   const pages = new Map();
   const queryTerms = terms(query);
   for (const result of results) {
