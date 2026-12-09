@@ -23,7 +23,7 @@ export function publicUrl(value) {
   }
 }
 
-async function fetchText(url, {headers, limit, timeout, body, transform}) {
+export async function fetchText(url, {headers, limit, timeout, body, transform}) {
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), timeout);
   let reader;

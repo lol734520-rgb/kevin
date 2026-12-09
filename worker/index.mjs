@@ -1,5 +1,6 @@
 import {wantsWebSearch} from "../docs/search-intent.mjs";
 import {researchWeb} from "./research.mjs";
+import {exchangeRate, rateRequest} from "./exchange-rates.mjs";
 
 const MODEL = "claude-opus-5-5";
 const LENEC = "https://lenec.tech/v1/chat/completions";
@@ -187,7 +188,9 @@ async function onlineChat(request, env) {
   const typed = message.split("\n\nНаблюдения локальной модели по фотографии", 1)[0];
   const standard = standardReply(typed);
   if (standard) return chatAnswer(standard, history);
-  if (!env.KEVIN_BROWSER_API_KEY) return json(503, {error: "Серверный ключ API пока не подключён."});
+  const webSearch = input.search === true || wantsWebSearch(typed);
+  const rate = webSearch ? rateRequest(typed) : null;
+  if (!rate && !env.KEVIN_BROWSER_API_KEY) return json(503, {error: "Серверный ключ API пока не подключён."});
 
   try {
     const budget = env.CHAT_BUDGET.get(env.CHAT_BUDGET.idFromName("daily"));
@@ -198,9 +201,19 @@ async function onlineChat(request, env) {
     return json(503, {error: "Чат временно недоступен."});
   }
 
+  if (rate) {
+    try {
+      const {answer, sources} = await exchangeRate(rate);
+      return chatAnswer(answer, history, sources);
+    } catch {
+      return json(502, {error: "Банк России временно не отдал официальный курс. Попробуй ещё раз позже.",
+        sources: [{title: "Банк России — официальные курсы валют", url: "https://www.cbr.ru/currency_base/daily/"}]});
+    }
+  }
+
   let sources;
   let researchPrompt = "";
-  if (input.search === true || wantsWebSearch(typed)) {
+  if (webSearch) {
     try {
       const pages = await researchWeb(typed, env.TAVILY_API_KEY);
       if (!pages.length) {
