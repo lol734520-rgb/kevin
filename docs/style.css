@@ -164,7 +164,12 @@ dialog { max-height: calc(100dvh - 2rem); overflow-y: auto }
 }
 .chat-history { min-height: 0; gap: .65rem }
 .chat-list { display: grid; align-content: start; gap: .22rem; overflow: auto; min-height: 0 }
-.chat-list-row { display: grid; grid-template-columns: minmax(0, 1fr) 2.5rem; gap: .25rem }
+.chat-list-row { display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, 1.65rem); gap: .15rem }
+.chat-search, #chat-name { width: 100%; padding: .6rem .65rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--rail); color: var(--text); font: inherit }
+.chat-search { margin-bottom: .35rem }
+.chat-list-empty { margin: .4rem .3rem; color: var(--muted); font-size: .9rem }
+.android .chat-list-row { grid-template-columns: minmax(0, 1fr) repeat(2, 2.75rem) }
+.android .chat-list-row button { min-height: 44px }
 .delete-chat { border: 0; border-radius: .55rem; background: transparent; color: var(--muted); font-size: 1.25rem }
 .delete-chat:hover, .delete-chat:focus-visible { color: #ffd5db; background: #492a35 }
 .button.danger { background: #742d43; color: #fff1f4 }

@@ -10,6 +10,8 @@ const drafts = new Map();
 let storageNotice = "";
 let {chats, activeId} = loadChats();
 let pendingDeleteId = null;
+let editingChatId = null;
+let chatQuery = "";
 let directRequest = null;
 let photo = null;
 let visionWorker = null;
@@ -50,23 +52,41 @@ function currentChat() {
 }
 
 function chatName(chat) {
-  return chat?.turns[0]?.text.trim().replace(/\s+/g, " ").slice(0, 48) || "Новый чат";
+  return chat?.title || chat?.turns[0]?.text.trim().replace(/\s+/g, " ").slice(0, 48) || "Новый чат";
 }
 
 function renderChatList() {
+  const query = chatQuery.trim().toLocaleLowerCase("ru");
+  const visible = chats.filter((chat) => !query || chatName(chat).toLocaleLowerCase("ru").includes(query)
+    || chat.turns.some(({text, answer}) => [text, answer].some((value) => value.toLocaleLowerCase("ru").includes(query))));
+  visible.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
   for (const list of document.querySelectorAll(".chat-list")) {
-    const buttons = chats.map((chat) => {
+    const buttons = visible.map((chat) => {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "chat-thread";
-      button.textContent = chatName(chat);
-      button.title = button.textContent;
+      button.textContent = (chat.pinned ? "📌 " : "") + chatName(chat);
+      button.title = chatName(chat);
+      button.disabled = busy;
       button.setAttribute("aria-current", chat.id === activeId ? "true" : "false");
       button.addEventListener("click", () => selectChat(chat.id));
+      const options = document.createElement("button");
+      options.type = "button";
+      options.className = "delete-chat chat-options-button";
+      options.textContent = "⋯";
+      options.disabled = busy;
+      options.setAttribute("aria-label", "Настройки чата «" + chatName(chat) + "»");
+      options.addEventListener("click", () => {
+        editingChatId = chat.id;
+        $("chat-name").value = chatName(chat);
+        $("pin-chat").textContent = chat.pinned ? "Открепить" : "Закрепить";
+        $("chat-options").showModal();
+      });
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "delete-chat";
       remove.textContent = "×";
+      remove.disabled = busy;
       remove.setAttribute("aria-label", "Удалить чат «" + chatName(chat) + "»");
       remove.title = "Удалить чат";
       remove.addEventListener("click", () => {
@@ -76,9 +96,15 @@ function renderChatList() {
       });
       const row = document.createElement("div");
       row.className = "chat-list-row";
-      row.append(button, remove);
+      row.append(button, options, remove);
       return row;
     });
+    if (!buttons.length) {
+      const note = document.createElement("p");
+      note.className = "chat-list-empty";
+      note.textContent = "Чаты не найдены.";
+      buttons.push(note);
+    }
     list.replaceChildren(...buttons);
   }
 }
@@ -117,7 +143,11 @@ function selectChat(id) {
 
 function newChat() {
   if (busy) return;
-  if (currentChat()?.turns.length === 0) {
+  chatQuery = "";
+  for (const search of document.querySelectorAll(".chat-search")) search.value = "";
+  const active = currentChat();
+  if (active && !active.turns.length && !active.title && !active.pinned) {
+    renderChatList();
     if ($("history-dialog").open) $("history-dialog").close();
     return;
   }
@@ -208,15 +238,39 @@ function say(text, test = false) {
   synthesis.speak(utterance);
 }
 
-async function sendToServer(data, signal) {
+async function sendToServer(data, signal, onDelta) {
   const reply = await fetch(endpoint, {
     method: "POST",
     credentials: "omit",
     cache: "no-store",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(data),
+    body: JSON.stringify({...data, stream: true}),
     signal,
   });
+  if (reply.ok && reply.body && reply.headers.get("Content-Type")?.includes("application/x-ndjson")) {
+    const reader = reply.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      while (true) {
+        const {value, done} = await reader.read();
+        buffer += done ? decoder.decode() + "\n" : decoder.decode(value, {stream: true});
+        let newline;
+        while ((newline = buffer.indexOf("\n")) !== -1) {
+          const line = buffer.slice(0, newline);
+          buffer = buffer.slice(newline + 1);
+          if (!line) continue;
+          const event = JSON.parse(line);
+          if (event.error) throw new Error(event.error);
+          if (typeof event.answer === "string") return event;
+          if (typeof event.delta === "string") onDelta(event.delta);
+        }
+        if (done || buffer.length > 65536) throw new Error("Ответ прервался. Попробуй отправить сообщение ещё раз.");
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+  }
   const result = await reply.json().catch(() => ({}));
   if (!reply.ok) throw new Error(result.error || "Кевин не смог выполнить запрос.");
   return result;
@@ -245,20 +299,28 @@ function appendEntry(speaker, text) {
     label.textContent = speaker === "user" ? "Ты" : "Кевин";
     box.append(label);
   }
+  const content = document.createElement("span");
+  setEntryText(content, text, speaker === "assistant");
+  box.append(content);
+  $("messages").append(box);
+  return content;
+}
+
+function setEntryText(content, text, linkify) {
+  content.replaceChildren();
   const links = /https:\/\/lol734520-rgb\.github\.io\/kevin\/downloads\/kevin-windows\.zip|https:\/\/www\.python\.org\/downloads\/windows\/|http:\/\/127\.0\.0\.1:8768\//g;
   let start = 0;
-  if (speaker === "assistant") {
+  if (linkify) {
     for (const match of text.matchAll(links)) {
-      box.append(document.createTextNode(text.slice(start, match.index)));
+      content.append(document.createTextNode(text.slice(start, match.index)));
       const link = document.createElement("a");
       link.href = match[0];
       link.textContent = match[0];
-      box.append(link);
+      content.append(link);
       start = match.index + match[0].length;
     }
   }
-  box.append(document.createTextNode(text.slice(start)));
-  $("messages").append(box);
+  content.append(document.createTextNode(text.slice(start)));
 }
 
 function removePhoto() {
@@ -338,6 +400,7 @@ async function analyzePhoto(file, signal) {
 
 async function sendDirect(text) {
   const chat = currentChat();
+  renderChat();
   const controller = new AbortController();
   let timeout;
   const attachment = photo?.file;
@@ -348,6 +411,7 @@ async function sendDirect(text) {
   $("scroll").scrollTop = $("scroll").scrollHeight;
   update();
   let fault = "";
+  let live;
   try {
     const visual = attachment ? await analyzePhoto(attachment, controller.signal) : "";
     visionStatus = "";
@@ -356,14 +420,21 @@ async function sendDirect(text) {
       + visual.slice(0, 900) : text;
     timeout = setTimeout(() => controller.abort("timeout"), 60000);
     const data = {message: chatText, history: recentContext(chat.turns)};
-    const value = await sendToServer(data, controller.signal);
+    const value = await sendToServer(data, controller.signal, (chunk) => {
+      const scroll = $("scroll");
+      const follows = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 90;
+      if (!live) live = appendEntry("assistant", "");
+      live.firstChild.appendData(chunk);
+      if (follows) scroll.scrollTop = scroll.scrollHeight;
+    });
     const answer = value?.answer;
     if (typeof answer !== "string" || !answer.trim()) throw new Error("API не прислал текст ответа.");
     chat.turns.push({text, context: chatText, answer, photo: attachment?.name || ""});
     persistChats();
     $("section-title").textContent = chatName(chat);
     renderChatList();
-    appendEntry("assistant", answer.trim());
+    if (live) setEntryText(live, answer.trim(), true);
+    else appendEntry("assistant", answer.trim());
     say(answer);
     if (attachment) removePhoto();
     if ($("message").value.trim() === text) $("message").value = "";
@@ -371,7 +442,13 @@ async function sendDirect(text) {
     fault = controller.signal.aborted
       ? (controller.signal.reason === "timeout" ? "API не ответил за 60 секунд." : "Ответ отменён.")
       : (error instanceof TypeError ? "Не удалось связаться с API из браузера." : error.message);
-    appendEntry("event", fault);
+    const notice = appendEntry("event", fault + " ");
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "button secondary retry-answer";
+    retry.textContent = "Повторить";
+    retry.addEventListener("click", () => { if (!busy) sendDirect(text); });
+    notice.append(retry);
   } finally {
     clearTimeout(timeout);
     visionStatus = "";
@@ -389,6 +466,37 @@ $("settings").addEventListener("click", () => {
 });
 $("open-history").addEventListener("click", () => $("history-dialog").showModal());
 $("close-history").addEventListener("click", () => $("history-dialog").close());
+$("close-chat-options").addEventListener("click", () => $("chat-options").close());
+$("rename-chat").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const chat = chats.find((item) => item.id === editingChatId);
+  const title = $("chat-name").value.trim();
+  if (!chat || !title) return;
+  chat.title = title;
+  persistChats();
+  $("chat-options").close();
+  $("section-title").textContent = chatName(currentChat());
+  renderChatList();
+  update();
+});
+$("pin-chat").addEventListener("click", () => {
+  const chat = chats.find((item) => item.id === editingChatId);
+  if (!chat) return;
+  chat.pinned = !chat.pinned;
+  persistChats();
+  $("chat-options").close();
+  renderChatList();
+  update();
+});
+for (const search of document.querySelectorAll(".chat-search")) {
+  search.addEventListener("input", () => {
+    chatQuery = search.value;
+    for (const other of document.querySelectorAll(".chat-search")) {
+      if (other !== search) other.value = chatQuery;
+    }
+    renderChatList();
+  });
+}
 $("cancel-delete-chat").addEventListener("click", () => $("delete-chat-dialog").close());
 $("confirm-delete-chat").addEventListener("click", () => {
   const id = pendingDeleteId;

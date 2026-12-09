@@ -29,8 +29,99 @@ function standardReply(message) {
   return identity ? IDENTITY : setup ? WINDOWS_SETUP : "";
 }
 
+function greeting(history) {
+  return history.length ? "" : "Привет!\n\n";
+}
+
 function chatAnswer(text, history) {
-  return json(200, {answer: (history.length ? text : "Привет!\n\n" + text).slice(0, 8000)});
+  return json(200, {answer: (greeting(history) + text).slice(0, 8000)});
+}
+
+const LEAKED_MODEL = /\bclaude[\s_\-–—]+opus[\s_\-–—]+5[.\s_\-–—]+5\b|(?:^|\n)\s*(?:я|моя модель)\s*[—–:\-]?\s*(?:(?:модель|ассистент)\s+)?(?:claude|opus|антропик|anthropic)(?=$|[^\p{L}])/iu;
+const OPENING_GREETING = /^(?:(?:привет(?:ствую)?|здравствуй(?:те)?|доброе\s+утро|добрый\s+(?:день|вечер))(?=[\s!,.?—:–-]|$)[\s!,.?—:–-]*)+/iu;
+
+function answerText(raw) {
+  const trimmed = raw.trim();
+  if (LEAKED_MODEL.test(trimmed)) return IDENTITY;
+  const answer = trimmed.replace(OPENING_GREETING, "");
+  if (answer === trimmed) return answer || "Чем могу помочь?";
+  return answer ? answer[0].toLocaleUpperCase("ru") + answer.slice(1) : "Чем могу помочь?";
+}
+
+async function* providerEvents(reader) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const {value, done} = await reader.read();
+    buffer += done ? decoder.decode() + "\n" : decoder.decode(value, {stream: true});
+    let newline;
+    while ((newline = buffer.indexOf("\n")) !== -1) {
+      const line = buffer.slice(0, newline);
+      buffer = buffer.slice(newline + 1);
+      if (line.startsWith("data:")) {
+        const data = line.slice(5).trim();
+        if (data) yield data === "[DONE]" ? null : JSON.parse(data);
+      }
+    }
+    if (buffer.length > 131072) throw new Error("Oversized event");
+    if (done) return;
+  }
+}
+
+function streamAnswer(body, history, controller, timeout) {
+  const upstream = body.getReader();
+  const intro = greeting(history);
+  const encoder = new TextEncoder();
+  async function* events() {
+    let raw = "";
+    let shown = 0;
+    let finished = false;
+    try {
+      for await (const event of providerEvents(upstream)) {
+        if (!event) { finished = true; break; }
+        if (event.error) throw new Error("Upstream error");
+        const choice = event.choices?.[0];
+        finished ||= Boolean(choice?.finish_reason);
+        const delta = choice?.delta?.content;
+        if (typeof delta !== "string" || !delta) continue;
+        raw += delta;
+        if (LEAKED_MODEL.test(raw) || raw.length >= 8400) { finished = true; break; }
+        // Keep enough buffered text to recognize a split greeting or model name.
+        const text = answerText(raw);
+        const safe = text === "Чем могу помочь?" ? "" : text.slice(0, Math.max(0, text.length - 40));
+        if (!safe || intro.length + safe.length <= shown) continue;
+        const partial = intro + safe;
+        yield {delta: partial.slice(shown)};
+        shown = partial.length;
+      }
+      if (!finished || !raw.trim()) throw new Error("Incomplete answer");
+      yield {answer: (intro + answerText(raw)).slice(0, 8000)};
+    } catch {
+      yield {error: controller.signal.aborted ? "API не успел ответить." : "Ответ прервался. Попробуй отправить сообщение ещё раз."};
+    } finally {
+      clearTimeout(timeout);
+      await upstream.cancel().catch(() => {});
+    }
+  }
+  const iterator = events();
+  const output = new ReadableStream({
+    async pull(stream) {
+      const {value, done} = await iterator.next();
+      if (done) stream.close();
+      else stream.enqueue(encoder.encode(JSON.stringify(value) + "\n"));
+    },
+    async cancel() {
+      controller.abort();
+      clearTimeout(timeout);
+      await upstream.cancel().catch(() => {});
+      await iterator.return();
+    },
+  });
+  return new Response(output, {headers: {
+    "Content-Type": "application/x-ndjson; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  }});
 }
 
 function json(status, data) {
@@ -95,6 +186,7 @@ async function onlineChat(request, env) {
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 55000);
+  let streaming = false;
   try {
     const reply = await fetch(LENEC, {
       method: "POST",
@@ -102,6 +194,7 @@ async function onlineChat(request, env) {
       body: JSON.stringify({
         model: MODEL,
         max_tokens: 1024,
+        ...(input.stream === true ? {stream: true} : {}),
         messages: [{role: "system", content: SYSTEM},
           ...history.map(({role, content}) => ({role, content})), {role: "user", content: message}],
       }),
@@ -113,18 +206,14 @@ async function onlineChat(request, env) {
     }
     if (reply.status === 429) return json(429, {error: "API ограничил запрос. Проверь лимит или баланс ключа."});
     if (!reply.ok) return json(502, {error: "API вернул ошибку HTTP " + reply.status + "."});
+    if (input.stream === true && reply.body && reply.headers.get("Content-Type")?.includes("text/event-stream")) {
+      streaming = true;
+      return streamAnswer(reply.body, history, controller, timeout);
+    }
     const result = await reply.json();
     const rawAnswer = result?.choices?.[0]?.message?.content;
     if (typeof rawAnswer !== "string" || !rawAnswer.trim()) return json(502, {error: "API не прислал текст ответа."});
-    const trimmed = rawAnswer.trim();
-    const answer = trimmed.replace(
-      /^(?:(?:привет(?:ствую)?|здравствуй(?:те)?|доброе\s+утро|добрый\s+(?:день|вечер))(?=[\s!,.?—:–-]|$)[\s!,.?—:–-]*)+/iu, "",
-    );
-    const text = answer === trimmed ? answer
-      : answer ? answer[0].toLocaleUpperCase("ru") + answer.slice(1) : "Чем могу помочь?";
-    const identityLeak = /\bclaude[\s_\-–—]+opus[\s_\-–—]+5[.\s_\-–—]+5\b/iu.test(text)
-      || /(?:^|\n)\s*(?:я|моя модель)\s*[—–:\-]?\s*(?:(?:модель|ассистент)\s+)?(?:claude|opus|антропик|anthropic)(?=$|[^\p{L}])/iu.test(text);
-    return chatAnswer(identityLeak ? IDENTITY : text, history);
+    return chatAnswer(answerText(rawAnswer), history);
   } catch (error) {
     if (controller.signal.aborted) return json(504, {error: "API не успел ответить. Попробуй ещё раз."});
     const detail = String(error?.message || "");
@@ -133,7 +222,7 @@ async function onlineChat(request, env) {
     console.error("API request failed:", failure, error?.name || "Error");
     return json(502, {error: "Не удалось связаться с API."});
   } finally {
-    clearTimeout(timeout);
+    if (!streaming) clearTimeout(timeout);
   }
 }
 

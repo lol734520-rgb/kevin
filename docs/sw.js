@@ -1,4 +1,4 @@
-const CACHE = "kevin-shell-v2";
+const CACHE = "kevin-shell-v3";
 const root = new URL("./", self.location.href);
 const shell = [
   "./", "style.css", "app.js", "config.js", "manifest.webmanifest",

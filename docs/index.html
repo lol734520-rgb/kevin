@@ -20,6 +20,7 @@
       <button type="button" class="button secondary" id="open-history" aria-haspopup="dialog">Чаты</button>
       <nav class="tabs chat-history" id="desktop-history" aria-label="История чатов">
         <button type="button" class="button secondary new-chat">＋ Новый чат</button>
+        <input type="search" class="chat-search" aria-label="Поиск по чатам" placeholder="Поиск по чатам">
         <div class="chat-list" aria-label="Чаты"></div>
       </nav>
       
@@ -80,7 +81,22 @@
       <button type="button" class="dismiss" id="close-history" aria-label="Закрыть список чатов">×</button>
     </div>
     <button type="button" class="button secondary new-chat">＋ Новый чат</button>
+    <input type="search" class="chat-search" aria-label="Поиск по чатам" placeholder="Поиск по чатам">
     <div class="chat-list" aria-label="Чаты"></div>
+  </dialog>
+  <dialog id="chat-options" aria-labelledby="chat-options-title">
+    <div class="dialog-top">
+      <h2 id="chat-options-title">Настройки чата</h2>
+      <button type="button" class="dismiss" id="close-chat-options" aria-label="Закрыть настройки чата">×</button>
+    </div>
+    <form id="rename-chat">
+      <label for="chat-name">Название</label>
+      <input id="chat-name" type="text" maxlength="80" required>
+      <div class="dialog-actions">
+        <button type="button" class="button secondary" id="pin-chat">Закрепить</button>
+        <button type="submit" class="button primary">Сохранить</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="delete-chat-dialog" aria-labelledby="delete-chat-title">
     <h2 id="delete-chat-title">Удалить чат?</h2>
