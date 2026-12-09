@@ -1,16 +1,30 @@
-const MODEL = "HuggingFaceTB/SmolVLM-256M-Instruct";
-const REVISION = "d039ab0d4b9311b617e8ffec1d06c8464364aeb3";
+const MODES = {
+  fast: {
+    model: "HuggingFaceTB/SmolVLM-256M-Instruct",
+    revision: "d039ab0d4b9311b617e8ffec1d06c8464364aeb3",
+    prompt: "Describe this image in English. Mention the visible objects, colors and where they are. Do not invent details.",
+    tokens: 90,
+  },
+  accurate: {
+    model: "HuggingFaceTB/SmolVLM-500M-Instruct",
+    revision: "753c1752602b5e739af7a7fa6947a635051897a3",
+    prompt: "Describe this image in English. Mention the visible objects, colors and where they are. Quote any readable text. Do not invent details.",
+    tokens: 130,
+  },
+};
 const RUNTIME = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/";
 const LIBRARY = new URL("./transformers-runtime.js", import.meta.url);
 const TYPES = {embed_tokens: "q8", vision_encoder: "q4", decoder_model_merged: "q4"};
 
-export function createVision({AutoProcessor, AutoModelForVision2Seq, RawImage}, device) {
+export function createVision({AutoProcessor, AutoModelForVision2Seq, RawImage}, device, mode = "fast") {
+  const {model: modelId, revision, prompt: instructions, tokens: maxNewTokens} =
+    mode === "accurate" ? MODES.accurate : MODES.fast;
   let pipeline;
   return async (input, onAnalyzing = () => {}) => {
     if (!pipeline) {
       pipeline = Promise.all([
-        AutoProcessor.from_pretrained(MODEL, {revision: REVISION}),
-        AutoModelForVision2Seq.from_pretrained(MODEL, {revision: REVISION, device, dtype: TYPES}),
+        AutoProcessor.from_pretrained(modelId, {revision}),
+        AutoModelForVision2Seq.from_pretrained(modelId, {revision, device, dtype: TYPES}),
       ]).catch((error) => { pipeline = null; throw error; });
     }
     const [processor, model] = await pipeline;
@@ -24,10 +38,10 @@ export function createVision({AutoProcessor, AutoModelForVision2Seq, RawImage}, 
     }
     const prompt = processor.apply_chat_template([{role: "user", content: [
       {type: "image"},
-      {type: "text", text: "Describe this image in English. Mention the visible objects, colors and where they are. Do not invent details."},
+      {type: "text", text: instructions},
     ]}], {add_generation_prompt: true});
     const inputs = await processor(prompt, [image], {do_image_splitting: false});
-    const tokens = await model.generate({...inputs, max_new_tokens: 90, do_sample: false});
+    const tokens = await model.generate({...inputs, max_new_tokens: maxNewTokens, do_sample: false});
     const answer = processor.batch_decode(tokens.slice(null, [inputs.input_ids.dims[1], null]),
                                           {skip_special_tokens: true})[0]?.trim();
     if (!answer) throw new Error("empty image description");
@@ -49,7 +63,8 @@ if (typeof self !== "undefined" && typeof document === "undefined") {
           mjs: RUNTIME + "ort-wasm-simd-threaded.jsep.mjs",
           wasm: RUNTIME + "ort-wasm-simd-threaded.jsep.wasm",
         };
-        analyze = createVision(lib, "wasm");
+        const mode = new URL(self.location.href).searchParams.get("mode");
+        analyze = createVision(lib, "wasm", mode);
       }
       stage = "models";
       const description = await analyze(data, () => {

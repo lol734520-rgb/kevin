@@ -53,7 +53,7 @@
               <label class="sr-only" for="message">Сообщение или задача</label>
               <div id="attachment" class="attachment" hidden>
                 <img id="attachment-preview" alt="Прикреплённое фото">
-                <div><strong id="attachment-name"></strong><small>Анализ в браузере</small></div>
+                <div><strong id="attachment-name"></strong><small id="attachment-mode">Быстро · в браузере</small></div>
                 <button class="dismiss" type="button" id="remove-photo" aria-label="Убрать фото">×</button>
               </div>
               <textarea rows="2" id="message" maxlength="2800" placeholder="Напиши Кевину…"></textarea>
@@ -124,6 +124,15 @@
         <button class="button secondary" type="button" id="test-voice">Проверить голос</button>
         <button class="button secondary" type="button" id="stop-voice">Остановить звук</button>
       </div>
+    </fieldset>
+    <fieldset class="settings-group">
+      <legend>Фото</legend>
+      <label for="vision-mode">Режим анализа</label>
+      <select id="vision-mode" aria-describedby="vision-mode-help">
+        <option value="fast">Быстро · 256M</option>
+        <option value="accurate">Точнее · 500M</option>
+      </select>
+      <p id="vision-mode-help"></p>
     </fieldset>
     <fieldset class="settings-group">
       <legend>Чат</legend>

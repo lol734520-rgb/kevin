@@ -15,6 +15,8 @@ let chatQuery = "";
 let directRequest = null;
 let photo = null;
 let visionWorker = null;
+let visionWorkerMode = null;
+let visionMode = localStorage.getItem("kevin-vision-mode") === "accurate" ? "accurate" : "fast";
 let visionStatus = "";
 const synthesis = window.speechSynthesis;
 let speechEnabled = localStorage.getItem("kevin-read-replies") === "yes";
@@ -193,7 +195,17 @@ function updateSettings() {
   $("speech-volume-value").textContent = speechVolume + "%";
   $("large-text").checked = largeText;
   $("enter-sends").checked = enterSends;
+  $("vision-mode").value = visionMode;
+  updateVisionMode();
   document.body.classList.toggle("large-chat", largeText);
+}
+
+function updateVisionMode() {
+  const accurate = visionMode === "accurate";
+  $("attachment-mode").textContent = accurate ? "Точнее · в браузере" : "Быстро · в браузере";
+  $("vision-mode-help").textContent = accurate
+    ? "Для скриншотов и документов. Первая загрузка модели — около 350 МБ."
+    : "Для обычных фото. Эта модель легче и быстрее на телефоне.";
 }
 
 function russianVoices() {
@@ -277,6 +289,7 @@ async function sendToServer(data, signal, onDelta) {
 }
 
 function update() {
+  $("vision-mode").disabled = Boolean(directRequest);
   $("send").disabled = !direct || busy || (!$("message").value.trim() && !photo);
   for (const button of document.querySelectorAll(".new-chat, .chat-thread, .delete-chat")) button.disabled = busy;
   $("stop").hidden = !directRequest;
@@ -344,7 +357,9 @@ function setPhoto(file) {
 }
 
 async function analyzePhoto(file, signal) {
-  visionStatus = "Готовлю модель зрения. При первом запуске она загружается в браузер…";
+  const mode = visionMode;
+  const modeLabel = mode === "accurate" ? "Точнее" : "Быстро";
+  visionStatus = "Загружаю модель для режима «" + modeLabel + "»…";
   update();
   const image = await createImageBitmap(file);
   const scale = Math.min(1, 768 / Math.max(image.width, image.height));
@@ -360,7 +375,11 @@ async function analyzePhoto(file, signal) {
     image.close();
   }
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
-  if (!visionWorker) visionWorker = new Worker("vision.js", {type: "module"});
+  if (!visionWorker || visionWorkerMode !== mode) {
+    visionWorker?.terminate();
+    visionWorker = new Worker("vision.js?mode=" + mode, {type: "module"});
+    visionWorkerMode = mode;
+  }
   const worker = visionWorker;
   return new Promise((resolve, reject) => {
     const cleanup = () => {
@@ -383,7 +402,7 @@ async function analyzePhoto(file, signal) {
     };
     worker.onmessage = ({data}) => {
       if (data.status === "analyzing") {
-        visionStatus = "Рассматриваю фото…";
+        visionStatus = "Рассматриваю фото · " + modeLabel + "…";
         update();
         return;
       }
@@ -391,7 +410,9 @@ async function analyzePhoto(file, signal) {
       if (data.status === "done") resolve(data.description);
       else {
         console.warn("Kevin vision:", data.stage, data.detail);
-        reject(new Error("Не удалось разобрать фото. Попробуй другое изображение или другой браузер."));
+        reject(new Error(mode === "accurate"
+          ? "Модель 500M не смогла обработать фото. Можно выбрать «Быстро» в настройках и повторить."
+          : "Не удалось разобрать фото. Попробуй другое изображение или другой браузер."));
       }
     };
     worker.postMessage({pixels, width: canvas.width, height: canvas.height}, [pixels]);
@@ -521,6 +542,15 @@ $("install").addEventListener("click", async () => {
 });
 window.addEventListener("appinstalled", () => { $("install").hidden = true; });
 $("dismiss-settings").addEventListener("click", () => $("settings-dialog").close());
+$("vision-mode").addEventListener("change", (event) => {
+  visionMode = event.target.value === "accurate" ? "accurate" : "fast";
+  localStorage.setItem("kevin-vision-mode", visionMode);
+  if (visionWorker && visionWorkerMode !== visionMode) {
+    visionWorker.terminate();
+    visionWorker = null;
+  }
+  updateVisionMode();
+});
 $("speak-replies").addEventListener("change", (event) => {
   speechEnabled = event.target.checked;
   localStorage.setItem("kevin-read-replies", speechEnabled ? "yes" : "no");
