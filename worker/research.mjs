@@ -1,0 +1,204 @@
+import {webQuery} from "../docs/search-intent.mjs";
+
+const MAX_SOURCES = 4;
+const MAX_CANDIDATES = 6;
+
+export function publicUrl(value) {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.replace(/\.$/, "");
+    if (url.protocol !== "https:" || url.username || url.password || url.port || url.href.length > 1500
+        || !/\.[a-z][a-z0-9-]*$/i.test(host)
+        || /(?:^|\.)(?:localhost|local|internal|test|invalid|example|onion|lan|home|arpa)$/i.test(host)
+        || /(?:^|\.)(?:localhost|localtest\.me|nip\.io|sslip\.io)$/i.test(host)
+        || [...url.searchParams.keys()].some((key) => /token|pass|secret|signature|(?:^|[_-])key$|auth|credential|session/i.test(key))) return null;
+    url.hostname = host;
+    url.hash = "";
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^(?:utm_|fbclid$|gclid$)/i.test(key)) url.searchParams.delete(key);
+    }
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchText(url, {headers, limit, timeout, signal, body}) {
+  const response = await fetch(url, {
+    headers,
+    ...(body ? {method: "POST", body} : {}),
+    redirect: "error",
+    signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
+  });
+  if (!response.ok || !response.body) throw new Error("Source unavailable");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = "";
+  try {
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) return text + decoder.decode();
+      size += value.byteLength;
+      if (size > limit) throw new Error("Source too large");
+      text += decoder.decode(value, {stream: true});
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
+const XML_ENTITIES = {amp: "&", lt: "<", gt: ">", quot: '"', apos: "'"};
+
+function rssField(item, name) {
+  const raw = item.match(new RegExp("<" + name + ">([\\s\\S]*?)</" + name + ">", "i"))?.[1]?.trim() || "";
+  if (raw.startsWith("<![CDATA[") && raw.endsWith("]]>")) return raw.slice(9, -3);
+  return raw.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (original, entity) => {
+    if (entity[0] !== "#") return XML_ENTITIES[entity.toLowerCase()] ?? original;
+    const hex = entity[1].toLowerCase() === "x";
+    const code = Number.parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : original;
+  });
+}
+
+function siteName(url) {
+  return url.hostname.replace(/^(?:www|m)\./, "");
+}
+
+async function discover(query, signal) {
+  const url = new URL("https://www.bing.com/search");
+  const russian = /[а-яё]/i.test(query);
+  url.search = new URLSearchParams({q: query, format: "rss", setlang: russian ? "ru" : "en", cc: russian ? "RU" : "US"});
+  const rss = await fetchText(url, {headers: {Accept: "application/rss+xml"}, limit: 196608, timeout: 8500, signal});
+  const candidates = new Map();
+  for (const [, item] of rss.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+    const link = publicUrl(rssField(item, "link"));
+    if (!link || candidates.has(link.href)) continue;
+    candidates.set(link.href, {url: link, title: rssField(item, "title")});
+  }
+  return [...candidates.values()];
+}
+
+async function encyclopedia(query, signal) {
+  const domain = /[а-яё]/i.test(query) ? "ru.wikipedia.org" : "en.wikipedia.org";
+  const url = new URL("https://" + domain + "/w/rest.php/v1/search/page");
+  url.search = new URLSearchParams({q: query, limit: "4"});
+  const body = await fetchText(url, {
+    headers: {Accept: "application/json", "User-Agent": "KevinAssistant/1.0 (https://github.com/lol734520-rgb/kevin)"},
+    limit: 98304,
+    timeout: 7500,
+    signal,
+  });
+  return (JSON.parse(body).pages || []).map(({title, key}) => ({
+    title, url: new URL("https://" + domain + "/wiki/" + encodeURIComponent(key)),
+  }));
+}
+
+function chooseCandidates(ordered) {
+  const seen = new Set();
+  const diverse = ordered.filter(({url: link}) => {
+    const site = siteName(link);
+    if (seen.has(site)) return false;
+    seen.add(site);
+    return true;
+  });
+  return [...new Set([...diverse, ...ordered])].slice(0, MAX_CANDIDATES);
+}
+
+async function tavily(query, key, signal) {
+  const body = await fetchText("https://api.tavily.com/search", {
+    headers: {Authorization: "Bearer " + key, "Content-Type": "application/json"},
+    body: JSON.stringify({query, search_depth: "advanced", max_results: MAX_CANDIDATES, include_raw_content: "markdown"}),
+    limit: 2_500_000,
+    timeout: 16000,
+    signal,
+  });
+  return (JSON.parse(body).results || []).flatMap((result) => {
+    const url = publicUrl(result.url);
+    if (!url || typeof result.raw_content !== "string" || result.raw_content.trim().length < 240) return [];
+    return [{
+      title: String(result.title || url.hostname).trim().slice(0, 180),
+      url: url.href,
+      text: relevantText(result.raw_content, query),
+    }];
+  });
+}
+
+function terms(text) {
+  return new Set((text.toLowerCase().replaceAll("ё", "е").match(/[\p{L}\p{N}][\p{L}\p{N}.-]{2,}/gu) || [])
+    .map((word) => word.replace(/[.-]+$/, ""))
+    .filter((word) => !/^(?:это|как|для|что|где|про|или|когда|какие|почему|можно|найди|скажи|расскажи|официальн.*|the|and|for|how|what|with|about|latest)$/.test(word))
+    .map((word) => /[а-я]/.test(word) && word.length > 5 ? word.slice(0, -2) : word));
+}
+
+function relevantText(content, query) {
+  const blocks = content.trim().split(/\n\s*\n/).flatMap((block) => block.match(/[\s\S]{1,1200}/g) || []);
+  const queryTerms = terms(query);
+  const ranked = blocks.map((block, index) => {
+    const words = terms(block);
+    const score = [...queryTerms].filter((word) => words.has(word)).length;
+    return {index, block, score};
+  }).sort((a, b) => b.score - a.score || a.index - b.index);
+  return [...new Set([0, ...ranked.slice(0, 5).map(({index}) => index)])].sort((a, b) => a - b)
+    .map((index) => blocks[index]).join("\n\n[… фрагмент страницы …]\n\n");
+}
+
+async function readPage(candidate, query, signal) {
+  const body = await fetchText("https://r.jina.ai/" + candidate.url.href, {
+    headers: {
+      Accept: "application/json",
+      "X-Timeout": "10",
+      "X-Engine": "direct",
+      "X-Remove-Selector": "header, footer, nav, script",
+    },
+    limit: 1_500_000,
+    timeout: 12500,
+    signal,
+  });
+  const result = JSON.parse(body);
+  const page = result.data;
+  const url = publicUrl(page?.url);
+  const content = typeof page?.content === "string" ? page.content.trim() : "";
+  const title = String(page?.title || candidate.title || url?.hostname || "").replace(/\s+/g, " ").trim().slice(0, 180);
+  if (result.code !== 200 || !url || content.length < 240
+      || /^(?:just a moment|access denied|attention required|security check|page not found|verify you are human)\b/i.test(title)
+      || /captcha detected|target url returned error/i.test(String(page.warning || ""))) return null;
+  const date = typeof page.publishedTime === "string" ? page.publishedTime.match(/^\d{4}-\d{2}-\d{2}/)?.[0] : undefined;
+  return {title, url: url.href, ...(date ? {date} : {}), text: relevantText(content, query)};
+}
+
+export async function researchWeb(message, signal, tavilyKey) {
+  const links = [...message.matchAll(/https?:\/\/[^\s<>"`]+/gi)];
+  const given = new Map();
+  for (const [link] of links) {
+    const url = publicUrl(link.replace(/[),.!?\]»]+$/, ""));
+    if (url) given.set(url.href, {url});
+  }
+  const query = webQuery(message.replace(/https?:\/\/[^\s<>"`]+/gi, " "));
+  if (links.length && !given.size) return [];
+  if (!given.size && !query) return [];
+  if (!given.size && tavilyKey) {
+    const results = await tavily(query, tavilyKey, signal);
+    return [...new Map(results.map((page) => [page.url, page])).values()].slice(0, MAX_SOURCES);
+  }
+  let candidates = [...given.values()].slice(0, MAX_CANDIDATES);
+  if (!given.size) {
+    const results = await Promise.allSettled([discover(query, signal), encyclopedia(query, signal)]);
+    if (results.every(({status}) => status === "rejected")) throw new Error("Search providers unavailable");
+    const [web, wiki] = results.map((result) => result.value || []);
+    const words = terms(query);
+    const score = ({title}) => [...terms(title)].filter((word) => words.has(word)).length;
+    candidates = chooseCandidates([...web, ...wiki].sort((a, b) => score(b) - score(a)));
+  }
+  const results = await Promise.allSettled(candidates.map((candidate) => readPage(candidate, query, signal)));
+  const pages = new Map();
+  const queryTerms = terms(query);
+  for (const result of results) {
+    if (result.status !== "fulfilled" || !result.value || pages.has(result.value.url)) continue;
+    const page = result.value;
+    const pageTerms = terms(page.title + " " + page.text);
+    const overlap = [...queryTerms].filter((term) => pageTerms.has(term)).length;
+    if (given.size || overlap >= Math.min(2, queryTerms.size)) pages.set(page.url, page);
+  }
+  return [...pages.values()].slice(0, MAX_SOURCES);
+}

@@ -33,6 +33,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           KEVIN_BROWSER_API_KEY: ${{ secrets.KEVIN_BROWSER_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           PAGES_ORIGIN: ${{ vars.KEVIN_PAGES_ORIGIN }}
           WORKER_URL: ${{ vars.KEVIN_WORKER_URL }}
         shell: bash
@@ -54,9 +55,11 @@ jobs:
           trap 'rm -f -- "$secret_file"' EXIT
           node --input-type=module -e '
             import {writeFileSync} from "node:fs";
-            writeFileSync(process.argv[1], JSON.stringify({KEVIN_BROWSER_API_KEY: process.env.KEVIN_BROWSER_API_KEY}));
+            const secrets = {KEVIN_BROWSER_API_KEY: process.env.KEVIN_BROWSER_API_KEY};
+            if (process.env.TAVILY_API_KEY) secrets.TAVILY_API_KEY = process.env.TAVILY_API_KEY;
+            writeFileSync(process.argv[1], JSON.stringify(secrets));
           ' "$secret_file"
-          unset KEVIN_BROWSER_API_KEY
+          unset KEVIN_BROWSER_API_KEY TAVILY_API_KEY
           npx --yes wrangler@4.172.0 deploy --secrets-file "$secret_file" --var "PAGES_ORIGIN:$PAGES_ORIGIN"
           curl --silent --show-error --retry 4 --retry-all-errors --fail --max-time 10 --output /dev/null \
             --request OPTIONS --header "Origin: $PAGES_ORIGIN" "$WORKER_URL/api/chat"

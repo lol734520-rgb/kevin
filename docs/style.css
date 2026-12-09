@@ -108,6 +108,12 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: .55rem
 dialog .pairing-error { color: #ffc1c8 }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: .55rem }
 .compose-tools { display: flex; gap: .5rem; flex-wrap: wrap }
+#web-search[aria-pressed="true"] { border-color: var(--mint); background: #28423d; color: var(--mint) }
+.entry-sources { margin-top: .75rem; border-top: 1px solid #434c63; padding-top: .55rem; font-size: .9rem; white-space: normal }
+.entry-sources summary { cursor: pointer; color: var(--mint) }
+.entry-sources ol { margin: .55rem 0 0; padding-left: 1.4rem }
+.entry-sources li + li { margin-top: .4rem }
+.entry-sources small { display: block; color: var(--muted) }
 .attachment { display: flex; gap: .6rem; align-items: center; padding: .4rem; margin: .25rem .25rem .5rem; border: 1px solid var(--line); border-radius: .6rem }
 .attachment img { width: 3rem; height: 3rem; object-fit: cover; border-radius: .35rem; background: var(--rail) }
 .attachment div { min-width: 0; flex: 1 }
