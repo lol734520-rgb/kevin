@@ -4,6 +4,8 @@ import {searchPlan, withinSites} from "./source-policy.mjs";
 
 const WIKI_HEADERS = {Accept: "application/json", "User-Agent": "KevinAssistant/1.0 (https://github.com/lol734520-rgb/kevin)"};
 const START_OF_FACT_QUESTION = /^(?:(?:подскажи|скажи),?\s+)?(?:(?:когда|в каком году)\s+(?:(?:был[аио]?|были)\s+)?(?:созда[а-я]+|основа[а-я]+|появил[а-я]+|откры[а-я]+|запусти[а-я]+)|что такое|кто такой|кто такая)(?!\p{L})\s*/iu;
+const ENGLISH_FOUNDING = /^(?:when|in what year) (?:was|were) (.+?) (?:founded|created|opened|launched)$/i;
+const RELEASE_UPDATES = /what(?:['’]s| is) new|release notes|(?<!\p{L})(?:нового|изменени[а-я]+|новшеств[а-я]*)(?!\p{L})/giu;
 
 function normalizeNames(text) {
   return text.replace(/(?<![\p{L}\p{N}])ют(?:уб|ьюб|юб)(?:а|у|ом|е)?(?![\p{L}\p{N}])/giu, "YouTube");
@@ -151,11 +153,12 @@ async function tavily(query, key, plan) {
 
 function terms(text) {
   const normalized = normalizeNames(text).toLowerCase().replaceAll("ё", "е")
+    .replace(RELEASE_UPDATES, "release-update")
     .replace(/(?:созда[а-я]+|основа[а-я]+|появил[а-я]+|запусти[а-я]+|founded|established|created|launched)(?=$|[^\p{L}])/gu, "основан")
     .replace(/f[-‑– ]?(?:строк[а-я]*|strings?)/gu, "f-string");
   return new Set((normalized.match(/[\p{L}][\p{L}\p{N}.-]{2,}|\d+(?:\.\d+)+|\d{2,}/gu) || [])
     .map((word) => word.replace(/[.-]+$/, ""))
-    .filter((word) => !/^(?:это|как|для|что|где|про|или|когда|какие|какой|почему|можно|будет|быть|найди|скажи|расскажи|проверь|только|сайт[а-я]*|интернет[а-я]*|официальн.*|please|the|and|for|how|what|with|about|latest|will|when)$/.test(word))
+    .filter((word) => !/^(?:это|как|для|что|где|про|или|когда|какие|какой|почему|можно|будет|быть|найди|скажи|расскажи|проверь|только|сайт[а-я]*|интернет[а-я]*|официальн.*|please|the|and|for|how|what|with|about|latest|will|when|was|were)$/.test(word))
     .map((word) => /[а-я]/.test(word) && word.length > 5 ? word.slice(0, -2) : word));
 }
 
@@ -287,7 +290,7 @@ function extractQuery(plan, direct) {
   const typed = plan.text.replace(WEB_LINK, " ");
   const context = normalizeNames(plan.profile?.aliases ? typed.replace(plan.profile.aliases, plan.profile.name) : typed);
   const query = direct ? context : webQuery(context);
-  const topic = query.replace(START_OF_FACT_QUESTION, "").trim() || query;
+  const topic = query.replace(START_OF_FACT_QUESTION, "").replace(ENGLISH_FOUNDING, "$1").trim() || query;
   const product = terms(plan.profile?.name || "");
   const essential = [...terms(topic)].filter((word) => !product.has(word));
   const latinNames = essential.filter((word) => /^[a-z][a-z.-]+$/i.test(word));
@@ -301,6 +304,7 @@ function extractQuery(plan, direct) {
 function relevance(page, keywords, direct = false) {
   if (TOOL_PAGE.test(page.title + " " + page.url) && !TOOL_QUERY.test(keywords.query)) return -1;
   if (direct) return 1;
+  if (keywords.topic !== keywords.query && new URL(page.url).pathname === "/") return -1;
   const title = terms(page.title);
   const exact = normalizeNames(page.title).toLowerCase().replace(/\s+[—–-]\s+википедия$/i, "").trim()
     === keywords.topic.toLowerCase();
@@ -407,7 +411,7 @@ export async function readSearch(plan, tavilyKey) {
         && (!TOOL_PAGE.test(title + " " + url.href) || TOOL_QUERY.test(query));
     });
     const version = plan.profile?.name === "Python" ? query.match(/\b3\.\d{1,2}\b/)?.[0] : "";
-    if (version && /what.s new|release notes|измен[а-я]*|нового|обновлен[а-я]*|pep|f-string|f-строк/iu.test(query)) {
+    if (version && (terms(query).has("release-update") || /измен[а-я]*|обновлен[а-я]*|pep|f-string|f-строк/iu.test(query))) {
       const url = new URL("https://docs.python.org/" + version + "/whatsnew/" + version + ".html");
       if (inScope(url)) found.unshift({url, title: "What’s New In Python " + version});
     }
