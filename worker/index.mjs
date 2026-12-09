@@ -201,7 +201,7 @@ async function onlineChat(request, env) {
   let researchPrompt = "";
   if (input.search === true || wantsWebSearch(typed)) {
     try {
-      const pages = await researchWeb(typed, request.signal, env.TAVILY_API_KEY);
+      const pages = await researchWeb(typed, env.TAVILY_API_KEY);
       if (!pages.length) {
         return json(422, {error: "Не удалось прочитать подходящие страницы. Уточни запрос или пришли прямую ссылку."});
       }

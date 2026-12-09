@@ -23,20 +23,25 @@ export function publicUrl(value) {
   }
 }
 
-async function fetchText(url, {headers, limit, timeout, signal, body}) {
-  const deadline = AbortSignal.timeout(timeout);
-  const response = await fetch(url, {
-    headers,
-    ...(body ? {method: "POST", body} : {}),
-    redirect: "error",
-    signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-  });
-  if (!response.ok || !response.body) throw new Error("Source unavailable");
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let size = 0;
-  let text = "";
+async function fetchText(url, {headers, limit, timeout, body}) {
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), timeout);
+  let reader;
   try {
+    const response = await fetch(url, {
+      headers,
+      ...(body ? {method: "POST", body} : {}),
+      redirect: "manual",
+      signal: controller.signal,
+    });
+    if (!response.ok || !response.body) {
+      await response.body?.cancel();
+      throw new Error("Source unavailable");
+    }
+    reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let size = 0;
+    let text = "";
     while (true) {
       const {value, done} = await reader.read();
       if (done) return text + decoder.decode();
@@ -45,7 +50,8 @@ async function fetchText(url, {headers, limit, timeout, signal, body}) {
       text += decoder.decode(value, {stream: true});
     }
   } finally {
-    await reader.cancel().catch(() => {});
+    clearTimeout(deadline);
+    await reader?.cancel().catch(() => {});
   }
 }
 
@@ -66,11 +72,11 @@ function siteName(url) {
   return url.hostname.replace(/^(?:www|m)\./, "");
 }
 
-async function discover(query, signal) {
+async function discover(query) {
   const url = new URL("https://www.bing.com/search");
   const russian = /[а-яё]/i.test(query);
   url.search = new URLSearchParams({q: query, format: "rss", setlang: russian ? "ru" : "en", cc: russian ? "RU" : "US"});
-  const rss = await fetchText(url, {headers: {Accept: "application/rss+xml"}, limit: 196608, timeout: 8500, signal});
+  const rss = await fetchText(url, {headers: {Accept: "application/rss+xml"}, limit: 196608, timeout: 8500});
   const candidates = new Map();
   for (const [, item] of rss.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
     const link = publicUrl(rssField(item, "link"));
@@ -80,7 +86,7 @@ async function discover(query, signal) {
   return [...candidates.values()];
 }
 
-async function encyclopedia(query, signal) {
+async function encyclopedia(query) {
   const domain = /[а-яё]/i.test(query) ? "ru.wikipedia.org" : "en.wikipedia.org";
   const url = new URL("https://" + domain + "/w/rest.php/v1/search/page");
   url.search = new URLSearchParams({q: query, limit: "4"});
@@ -88,7 +94,6 @@ async function encyclopedia(query, signal) {
     headers: {Accept: "application/json", "User-Agent": "KevinAssistant/1.0 (https://github.com/lol734520-rgb/kevin)"},
     limit: 98304,
     timeout: 7500,
-    signal,
   });
   return (JSON.parse(body).pages || []).map(({title, key}) => ({
     title, url: new URL("https://" + domain + "/wiki/" + encodeURIComponent(key)),
@@ -106,13 +111,12 @@ function chooseCandidates(ordered) {
   return [...new Set([...diverse, ...ordered])].slice(0, MAX_CANDIDATES);
 }
 
-async function tavily(query, key, signal) {
+async function tavily(query, key) {
   const body = await fetchText("https://api.tavily.com/search", {
     headers: {Authorization: "Bearer " + key, "Content-Type": "application/json"},
     body: JSON.stringify({query, search_depth: "advanced", max_results: MAX_CANDIDATES, include_raw_content: "markdown"}),
     limit: 2_500_000,
     timeout: 16000,
-    signal,
   });
   return (JSON.parse(body).results || []).flatMap((result) => {
     const url = publicUrl(result.url);
@@ -144,7 +148,7 @@ function relevantText(content, query) {
     .map((index) => blocks[index]).join("\n\n[… фрагмент страницы …]\n\n");
 }
 
-async function readPage(candidate, query, signal) {
+async function readPage(candidate, query) {
   const body = await fetchText("https://r.jina.ai/" + candidate.url.href, {
     headers: {
       Accept: "application/json",
@@ -154,7 +158,6 @@ async function readPage(candidate, query, signal) {
     },
     limit: 1_500_000,
     timeout: 12500,
-    signal,
   });
   const result = JSON.parse(body);
   const page = result.data;
@@ -168,7 +171,7 @@ async function readPage(candidate, query, signal) {
   return {title, url: url.href, ...(date ? {date} : {}), text: relevantText(content, query)};
 }
 
-export async function researchWeb(message, signal, tavilyKey) {
+export async function researchWeb(message, tavilyKey) {
   const links = [...message.matchAll(/https?:\/\/[^\s<>"`]+/gi)];
   const given = new Map();
   for (const [link] of links) {
@@ -179,19 +182,19 @@ export async function researchWeb(message, signal, tavilyKey) {
   if (links.length && !given.size) return [];
   if (!given.size && !query) return [];
   if (!given.size && tavilyKey) {
-    const results = await tavily(query, tavilyKey, signal);
+    const results = await tavily(query, tavilyKey);
     return [...new Map(results.map((page) => [page.url, page])).values()].slice(0, MAX_SOURCES);
   }
   let candidates = [...given.values()].slice(0, MAX_CANDIDATES);
   if (!given.size) {
-    const results = await Promise.allSettled([discover(query, signal), encyclopedia(query, signal)]);
+    const results = await Promise.allSettled([discover(query), encyclopedia(query)]);
     if (results.every(({status}) => status === "rejected")) throw new Error("Search providers unavailable");
     const [web, wiki] = results.map((result) => result.value || []);
     const words = terms(query);
     const score = ({title}) => [...terms(title)].filter((word) => words.has(word)).length;
     candidates = chooseCandidates([...web, ...wiki].sort((a, b) => score(b) - score(a)));
   }
-  const results = await Promise.allSettled(candidates.map((candidate) => readPage(candidate, query, signal)));
+  const results = await Promise.allSettled(candidates.map((candidate) => readPage(candidate, query)));
   const pages = new Map();
   const queryTerms = terms(query);
   for (const result of results) {
