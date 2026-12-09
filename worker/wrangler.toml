@@ -5,7 +5,7 @@ workers_dev = true
 preview_urls = false
 
 [vars]
-DAILY_REQUEST_LIMIT = "50"
+DAILY_REQUEST_LIMIT = "100"
 
 [[durable_objects.bindings]]
 name = "CHAT_BUDGET"
