@@ -2,6 +2,12 @@ import {webQuery} from "../docs/search-intent.mjs";
 
 const MAX_SOURCES = 4;
 const MAX_CANDIDATES = 6;
+const WIKI_HEADERS = {Accept: "application/json", "User-Agent": "KevinAssistant/1.0 (https://github.com/lol734520-rgb/kevin)"};
+const START_OF_FACT_QUESTION = /^(?:(?:подскажи|скажи),?\s+)?(?:(?:когда|в каком году)\s+(?:(?:был[аио]?|были)\s+)?(?:созда[а-я]+|основа[а-я]+|появил[а-я]+|откры[а-я]+|запусти[а-я]+)|что такое|кто такой|кто такая)(?!\p{L})\s*/iu;
+
+function normalizeNames(text) {
+  return text.replace(/(?<![\p{L}\p{N}])ют(?:уб|ьюб|юб)(?:а|у|ом|е)?(?![\p{L}\p{N}])/giu, "YouTube");
+}
 
 export function publicUrl(value) {
   try {
@@ -92,12 +98,12 @@ async function discover(query) {
   return [...candidates.values()];
 }
 
-async function encyclopedia(query) {
-  const domain = /[а-яё]/i.test(query) ? "ru.wikipedia.org" : "en.wikipedia.org";
+async function encyclopedia(query, russian) {
+  const domain = russian ? "ru.wikipedia.org" : "en.wikipedia.org";
   const url = new URL("https://" + domain + "/w/rest.php/v1/search/page");
   url.search = new URLSearchParams({q: query, limit: "4"});
   const body = await fetchText(url, {
-    headers: {Accept: "application/json", "User-Agent": "KevinAssistant/1.0 (https://github.com/lol734520-rgb/kevin)"},
+    headers: WIKI_HEADERS,
     limit: 98304,
     timeout: 7500,
   });
@@ -136,7 +142,8 @@ async function tavily(query, key) {
 }
 
 function terms(text) {
-  const normalized = text.toLowerCase().replaceAll("ё", "е")
+  const normalized = normalizeNames(text).toLowerCase().replaceAll("ё", "е")
+    .replace(/(?:созда[а-я]+|основа[а-я]+|появил[а-я]+|запусти[а-я]+|founded|established|created|launched)(?=$|[^\p{L}])/gu, "основан")
     .replace(/f[-‑– ]?(?:строк[а-я]*|strings?)/gu, "f-string");
   return new Set((normalized.match(/[\p{L}][\p{L}\p{N}.-]{2,}|\d+(?:\.\d+)+|\d{2,}/gu) || [])
     .map((word) => word.replace(/[.-]+$/, ""))
@@ -164,6 +171,17 @@ function relevantText(content, query) {
     .map((index) => blocks[index]).join("\n\n[… фрагмент страницы …]\n\n");
 }
 
+async function wikiSummary(candidate) {
+  const {url} = candidate;
+  if (!/^(?:ru|en)\.wikipedia\.org$/.test(url.hostname) || !url.pathname.startsWith("/wiki/")) return null;
+  const endpoint = new URL("/api/rest_v1/page/summary/" + url.pathname.slice("/wiki/".length), url.origin);
+  const body = await fetchText(endpoint, {headers: WIKI_HEADERS, limit: 98304, timeout: 5000});
+  const page = JSON.parse(body);
+  const text = typeof page.extract === "string" ? page.extract.trim().slice(0, 4200) : "";
+  if (page.type === "disambiguation" || text.length < 120) return null;
+  return {title: String(page.title || candidate.title || url.hostname).trim().slice(0, 180), url: url.href, text};
+}
+
 async function readPage(candidate, query) {
   if (typeof HTMLRewriter === "function") {
     try {
@@ -172,6 +190,12 @@ async function readPage(candidate, query) {
     } catch {
       // Try the public reader when the page cannot be fetched from the Worker.
     }
+  }
+  try {
+    const summary = await wikiSummary(candidate);
+    if (summary) return summary;
+  } catch {
+    // Continue with the public reader if the encyclopedia API has no extract.
   }
   const body = await fetchText("https://r.jina.ai/" + candidate.url.href, {
     headers: {
@@ -250,22 +274,33 @@ export async function researchWeb(message, tavilyKey) {
     const url = publicUrl(link.replace(/[),.!?\]»]+$/, ""));
     if (url) given.set(url.href, {url});
   }
-  const context = message.replace(/https?:\/\/[^\s<>"`]+/gi, " ");
+  const typed = message.replace(/https?:\/\/[^\s<>"`]+/gi, " ");
+  const context = normalizeNames(typed);
   const query = given.size ? context : webQuery(context);
+  const topic = query.replace(START_OF_FACT_QUESTION, "").trim() || query;
   if (links.length && !given.size) return [];
   if (!given.size && !query) return [];
   if (!given.size && tavilyKey) {
-    const results = await tavily(query, tavilyKey);
-    return [...new Map(results.map((page) => [page.url, page])).values()].slice(0, MAX_SOURCES);
+    try {
+      const results = await tavily(query, tavilyKey);
+      if (results.length) return [...new Map(results.map((page) => [page.url, page])).values()].slice(0, MAX_SOURCES);
+    } catch {
+      // The public search remains available if the optional provider fails.
+    }
   }
   let candidates = [...given.values()].slice(0, MAX_CANDIDATES);
   if (!given.size) {
-    const results = await Promise.allSettled([discover(query), encyclopedia(query)]);
+    const russian = /[а-яё]/i.test(typed);
+    const results = await Promise.allSettled([discover(query), encyclopedia(topic, russian)]);
     if (results.every(({status}) => status === "rejected")) throw new Error("Search providers unavailable");
     const [web, wiki] = results.map((result) => result.value || []);
-    const words = terms(query);
+    const words = terms(topic);
     const years = [...words].filter((word) => /^\d{2,4}$/.test(word));
-    const score = ({title}) => [...terms(title)].filter((word) => words.has(word)).length;
+    const score = ({title}) => {
+      const normalizedTitle = normalizeNames(title).toLowerCase().trim();
+      const overlap = [...terms(title)].filter((word) => words.has(word)).length;
+      return overlap * 2 + (normalizedTitle === topic.toLowerCase() ? 4 : 0);
+    };
     const matchingWiki = wiki.filter(({title}) => {
       const year = title.match(/\((\d{2,4})\)/)?.[1];
       return !year || !years.length || years.includes(year);
@@ -274,7 +309,7 @@ export async function researchWeb(message, tavilyKey) {
   }
   const results = await Promise.allSettled(candidates.map((candidate) => readPage(candidate, context)));
   const pages = new Map();
-  const queryTerms = terms(query);
+  const queryTerms = terms(topic);
   for (const result of results) {
     if (result.status !== "fulfilled" || !result.value || pages.has(result.value.url)) continue;
     const page = result.value;
