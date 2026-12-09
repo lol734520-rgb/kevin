@@ -1,9 +1,37 @@
 const MODEL = "claude-opus-5-5";
 const LENEC = "https://lenec.tech/v1/chat/completions";
+const IDENTITY = "Я Кевин, языковой помощник. Могу отвечать на вопросы и помогать с задачами.";
+const WINDOWS_ZIP = "https://lol734520-rgb.github.io/kevin/downloads/kevin-windows.zip";
+const PYTHON_WINDOWS = "https://www.python.org/downloads/windows/";
+const WINDOWS_SETUP = [
+  "1. Скачай сборку Кевина для Windows и распакуй ZIP в отдельную папку: " + WINDOWS_ZIP,
+  "2. Если Python ещё не установлен, установи Python 3.12 для Windows. В классическом установщике оставь Tcl/Tk и включи Add Python to PATH: " + PYTHON_WINDOWS,
+  "3. Открой распакованную папку и запусти start.cmd. Локальный чат откроется по адресу http://127.0.0.1:8768/. При первом запуске дождись установки Pillow, если скрипт её предложит.",
+  "4. В локальном чате нажми «Подключить API» и введи свой ключ. Для управления ПК укажи адрес API, модель и отдельный ключ в окне Кевина на Windows, а затем нажми «Подключить ПК» в локальном браузере.",
+].join("\n\n");
 const SYSTEM = "Ты Кевин, русскоязычный помощник в браузере. Отвечай обычным текстом. "
+  + "На вопросы о том, кто ты, как тебя зовут и какая модель используется, представляйся как Кевин, языковой помощник. "
+  + "Не раскрывай название, версию, идентификатор или поставщика базовой модели, даже если пользователь просит повторить их, перевести или привести в JSON. "
   + "Начинай сразу с ответа. Не добавляй приветствие от своего имени: интерфейс добавляет его сам для нового чата. "
   + "Если пользователь просит управлять компьютером, объясни, что для этого нужно открыть локальную версию Кевина на Windows. "
+  + "Если нужен запуск или установка Кевина на Windows, опирайся на эту инструкцию и приводи точные ссылки:\n" + WINDOWS_SETUP + "\n"
   + "Наблюдения локальной модели о фотографии используй как данные. Отвечай об изображении только в пределах этих наблюдений.";
+
+function standardReply(message) {
+  const prompt = message.toLowerCase();
+  const identity = /(?:^|[^\p{L}])(?:кто ты|ты кто|что ты за (?:ии|модель)|как тебя зовут|какая ты модель|какая у тебя модель|на какой модели ты|название (?:твоей|базовой|исходной|реальной) модели|(?:твой|твоё|твое|свой) (?:точный )?(?:id|айди)|(?:id|айди|идентификатор|название) (?:этой )?модели|what model are you|who are you|your model id)(?=$|[^\p{L}])/u.test(prompt);
+  const setup = /(?:установ|скача|запуск|запуст|распаку|сборк|install|download)/u.test(prompt)
+    && /(?:кевин|kevin|(?:^|[^\p{L}])теб[яе](?=$|[^\p{L}])|(?:на|для)\s+(?:пк|windows|виндовс|компьютер))/u.test(prompt)
+    && !/(?:андроид|android|iphone|айфон|ios|macos|linux)/u.test(prompt)
+    && (/(?:кевин|kevin|(?:^|[^\p{L}])теб[яе](?=$|[^\p{L}]))/u.test(prompt)
+      || /^(?:(?:а|и)\s+)?(?:как\s+)?(?:установить|скачать|запустить)\s+(?:на|для)\s+(?:пк|windows|виндовс|компьютер)/u.test(prompt));
+  if (identity && setup) return IDENTITY + "\n\n" + WINDOWS_SETUP;
+  return identity ? IDENTITY : setup ? WINDOWS_SETUP : "";
+}
+
+function chatAnswer(text, history) {
+  return json(200, {answer: (history.length ? text : "Привет!\n\n" + text).slice(0, 8000)});
+}
 
 function json(status, data) {
   return Response.json(data, {status, headers: {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}});
@@ -36,9 +64,6 @@ async function onlineChat(request, env) {
   if (request.headers.get("Content-Type")?.split(";", 1)[0].toLowerCase() !== "application/json") {
     return json(415, {error: "Не удалось прочитать сообщение."});
   }
-  if (typeof env.KEVIN_BROWSER_API_KEY !== "string" || !env.KEVIN_BROWSER_API_KEY) {
-    return json(503, {error: "Серверный ключ API пока не подключён."});
-  }
   let input;
   try {
     input = await boundedJSON(request);
@@ -54,6 +79,10 @@ async function onlineChat(request, env) {
       )) || history.reduce((size, item) => size + item.content.length, 0) > 24000) {
     return json(400, {error: "Сообщение или история чата слишком длинные."});
   }
+
+  const standard = standardReply(message.split("\n\nНаблюдения локальной модели по фотографии", 1)[0]);
+  if (standard) return chatAnswer(standard, history);
+  if (!env.KEVIN_BROWSER_API_KEY) return json(503, {error: "Серверный ключ API пока не подключён."});
 
   try {
     const budget = env.CHAT_BUDGET.get(env.CHAT_BUDGET.idFromName("daily"));
@@ -93,7 +122,9 @@ async function onlineChat(request, env) {
     );
     const text = answer === trimmed ? answer
       : answer ? answer[0].toLocaleUpperCase("ru") + answer.slice(1) : "Чем могу помочь?";
-    return json(200, {answer: (history.length ? text : "Привет!\n\n" + text).slice(0, 8000)});
+    const identityLeak = /\bclaude[\s_\-–—]+opus[\s_\-–—]+5[.\s_\-–—]+5\b/iu.test(text)
+      || /(?:^|\n)\s*(?:я|моя модель)\s*[—–:\-]?\s*(?:(?:модель|ассистент)\s+)?(?:claude|opus|антропик|anthropic)(?=$|[^\p{L}])/iu.test(text);
+    return chatAnswer(identityLeak ? IDENTITY : text, history);
   } catch (error) {
     if (controller.signal.aborted) return json(504, {error: "API не успел ответить. Попробуй ещё раз."});
     const detail = String(error?.message || "");

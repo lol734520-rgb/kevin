@@ -2,6 +2,12 @@ name: Publish Kevin
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - docs/**
+      - worker/**
+      - .github/workflows/publish.yml
 
 permissions:
   contents: read

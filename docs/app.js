@@ -9,6 +9,7 @@ const android = navigator.userAgentData?.platform === "Android" || /\bAndroid\b/
 const drafts = new Map();
 let storageNotice = "";
 let {chats, activeId} = loadChats();
+let pendingDeleteId = null;
 let directRequest = null;
 let photo = null;
 let visionWorker = null;
@@ -62,10 +63,44 @@ function renderChatList() {
       button.title = button.textContent;
       button.setAttribute("aria-current", chat.id === activeId ? "true" : "false");
       button.addEventListener("click", () => selectChat(chat.id));
-      return button;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "delete-chat";
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", "Удалить чат «" + chatName(chat) + "»");
+      remove.title = "Удалить чат";
+      remove.addEventListener("click", () => {
+        pendingDeleteId = chat.id;
+        $("delete-chat-name").textContent = chatName(chat);
+        $("delete-chat-dialog").showModal();
+      });
+      const row = document.createElement("div");
+      row.className = "chat-list-row";
+      row.append(button, remove);
+      return row;
     });
     list.replaceChildren(...buttons);
   }
+}
+
+function deleteChat(id) {
+  const index = chats.findIndex((chat) => chat.id === id);
+  if (busy || index === -1) return;
+  chats.splice(index, 1);
+  drafts.delete(id);
+  if (id === activeId) {
+    if (!chats.length) chats.push({id: crypto.randomUUID(), turns: []});
+    activeId = chats[Math.min(index, chats.length - 1)].id;
+    $("message").value = drafts.get(activeId) || "";
+    removePhoto();
+    renderChat();
+  } else {
+    renderChatList();
+  }
+  persistChats();
+  update();
+  if ($("history-dialog").open) $("close-history").focus();
+  else $("message").focus();
 }
 
 function selectChat(id) {
@@ -189,7 +224,7 @@ async function sendToServer(data, signal) {
 
 function update() {
   $("send").disabled = !direct || busy || (!$("message").value.trim() && !photo);
-  for (const button of document.querySelectorAll(".new-chat, .chat-thread")) button.disabled = busy;
+  for (const button of document.querySelectorAll(".new-chat, .chat-thread, .delete-chat")) button.disabled = busy;
   $("stop").hidden = !directRequest;
   for (const id of ["welcome-photo", "attach"]) {
     $(id).hidden = !direct;
@@ -210,7 +245,19 @@ function appendEntry(speaker, text) {
     label.textContent = speaker === "user" ? "Ты" : "Кевин";
     box.append(label);
   }
-  box.append(document.createTextNode(text));
+  const links = /https:\/\/lol734520-rgb\.github\.io\/kevin\/downloads\/kevin-windows\.zip|https:\/\/www\.python\.org\/downloads\/windows\/|http:\/\/127\.0\.0\.1:8768\//g;
+  let start = 0;
+  if (speaker === "assistant") {
+    for (const match of text.matchAll(links)) {
+      box.append(document.createTextNode(text.slice(start, match.index)));
+      const link = document.createElement("a");
+      link.href = match[0];
+      link.textContent = match[0];
+      box.append(link);
+      start = match.index + match[0].length;
+    }
+  }
+  box.append(document.createTextNode(text.slice(start)));
   $("messages").append(box);
 }
 
@@ -342,6 +389,13 @@ $("settings").addEventListener("click", () => {
 });
 $("open-history").addEventListener("click", () => $("history-dialog").showModal());
 $("close-history").addEventListener("click", () => $("history-dialog").close());
+$("cancel-delete-chat").addEventListener("click", () => $("delete-chat-dialog").close());
+$("confirm-delete-chat").addEventListener("click", () => {
+  const id = pendingDeleteId;
+  $("delete-chat-dialog").close();
+  deleteChat(id);
+});
+$("delete-chat-dialog").addEventListener("close", () => { pendingDeleteId = null; });
 for (const button of document.querySelectorAll(".new-chat")) button.addEventListener("click", newChat);
 
 let installPrompt;

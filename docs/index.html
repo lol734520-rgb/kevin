@@ -82,6 +82,14 @@
     <button type="button" class="button secondary new-chat">＋ Новый чат</button>
     <div class="chat-list" aria-label="Чаты"></div>
   </dialog>
+  <dialog id="delete-chat-dialog" aria-labelledby="delete-chat-title">
+    <h2 id="delete-chat-title">Удалить чат?</h2>
+    <p>Переписка «<span id="delete-chat-name"></span>» будет удалена из этого браузера.</p>
+    <div class="dialog-actions">
+      <button type="button" class="button secondary" id="cancel-delete-chat" autofocus>Отмена</button>
+      <button type="button" class="button danger" id="confirm-delete-chat">Удалить чат</button>
+    </div>
+  </dialog>
   <dialog id="settings-dialog">
     <div class="dialog-top"><h2>Настройки</h2><button class="dismiss" type="button" id="dismiss-settings" aria-label="Закрыть">×</button></div>
     <fieldset class="settings-group">

@@ -164,6 +164,11 @@ dialog { max-height: calc(100dvh - 2rem); overflow-y: auto }
 }
 .chat-history { min-height: 0; gap: .65rem }
 .chat-list { display: grid; align-content: start; gap: .22rem; overflow: auto; min-height: 0 }
+.chat-list-row { display: grid; grid-template-columns: minmax(0, 1fr) 2.5rem; gap: .25rem }
+.delete-chat { border: 0; border-radius: .55rem; background: transparent; color: var(--muted); font-size: 1.25rem }
+.delete-chat:hover, .delete-chat:focus-visible { color: #ffd5db; background: #492a35 }
+.button.danger { background: #742d43; color: #fff1f4 }
+.entry a { color: var(--mint); overflow-wrap: anywhere }
 .chat-thread { text-align: left; border: 0; border-radius: .55rem; background: transparent; color: var(--muted); padding: .62rem .7rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .chat-thread:hover, .chat-thread[aria-current="true"] { color: var(--text); background: #232738 }
 .new-chat { width: 100%; margin-bottom: .35rem; text-align: left }
