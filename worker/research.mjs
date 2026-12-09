@@ -24,11 +24,12 @@ export function publicUrl(value) {
 }
 
 async function fetchText(url, {headers, limit, timeout, signal, body}) {
+  const deadline = AbortSignal.timeout(timeout);
   const response = await fetch(url, {
     headers,
     ...(body ? {method: "POST", body} : {}),
     redirect: "error",
-    signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
+    signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
   });
   if (!response.ok || !response.body) throw new Error("Source unavailable");
   const reader = response.body.getReader();
