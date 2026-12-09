@@ -59,10 +59,28 @@
                 <button class="dismiss" type="button" id="remove-photo" aria-label="Убрать фото">×</button>
               </div>
               <textarea rows="2" id="message" maxlength="2800" placeholder="Напиши Кевину…"></textarea>
+              <div id="search-options" class="search-options" hidden>
+                <label for="search-mode">Глубина
+                  <select id="search-mode">
+                    <option value="fast">Быстрый поиск</option>
+                    <option value="deep">Глубокий поиск</option>
+                  </select>
+                </label>
+                <label for="search-scope">Где искать
+                  <select id="search-scope">
+                    <option value="all">Весь интернет</option>
+                    <option value="official">Официальные источники</option>
+                    <option value="selected">Выбранные сайты</option>
+                  </select>
+                </label>
+                <label id="search-sites-field" for="search-sites" hidden>Домены через запятую
+                  <input id="search-sites" type="text" maxlength="420" placeholder="fortnite.com, epicgames.com" spellcheck="false" autocapitalize="off">
+                </label>
+              </div>
               <div class="composer-bar">
                 <div class="compose-tools">
                   <button type="button" class="button secondary" id="attach" hidden>Фото</button>
-                  <button type="button" class="button secondary" id="web-search" aria-pressed="false" hidden>Поиск в интернете</button>
+                  <button type="button" class="button secondary" id="web-search" aria-pressed="false" aria-controls="search-options" hidden>Поиск в интернете</button>
                   <input type="file" id="photo-file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
                 </div>
                 <div class="submit-group">

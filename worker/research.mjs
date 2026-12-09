@@ -1,7 +1,7 @@
 import {webQuery} from "../docs/search-intent.mjs";
+import {MAX_SEARCH_SOURCES} from "../docs/search-options.mjs";
+import {searchPlan, withinSites} from "./source-policy.mjs";
 
-const MAX_SOURCES = 4;
-const MAX_CANDIDATES = 6;
 const WIKI_HEADERS = {Accept: "application/json", "User-Agent": "KevinAssistant/1.0 (https://github.com/lol734520-rgb/kevin)"};
 const START_OF_FACT_QUESTION = /^(?:(?:подскажи|скажи),?\s+)?(?:(?:когда|в каком году)\s+(?:(?:был[аио]?|были)\s+)?(?:созда[а-я]+|основа[а-я]+|появил[а-я]+|откры[а-я]+|запусти[а-я]+)|что такое|кто такой|кто такая)(?!\p{L})\s*/iu;
 
@@ -112,21 +112,29 @@ async function encyclopedia(query, russian) {
   }));
 }
 
-function chooseCandidates(ordered) {
+function chooseCandidates(ordered, limit) {
   const seen = new Set();
-  const diverse = ordered.filter(({url: link}) => {
+  const urls = new Set();
+  const unique = ordered.filter(({url}) => {
+    if (urls.has(url.href)) return false;
+    urls.add(url.href);
+    return true;
+  });
+  const diverse = unique.filter(({url: link}) => {
     const site = siteName(link);
     if (seen.has(site)) return false;
     seen.add(site);
     return true;
   });
-  return [...new Set([...diverse, ...ordered])].slice(0, MAX_CANDIDATES);
+  return [...new Set([...diverse, ...unique])].slice(0, limit);
 }
 
-async function tavily(query, key) {
+async function tavily(query, key, plan) {
   const body = await fetchText("https://api.tavily.com/search", {
     headers: {Authorization: "Bearer " + key, "Content-Type": "application/json"},
-    body: JSON.stringify({query, search_depth: "advanced", max_results: MAX_CANDIDATES, include_raw_content: "markdown"}),
+    body: JSON.stringify({query, search_depth: plan.mode === "deep" ? "advanced" : "basic",
+      max_results: plan.mode === "deep" ? 9 : 4, include_raw_content: "markdown",
+      ...(plan.domains.length ? {include_domains: plan.domains} : {})}),
     limit: 2_500_000,
     timeout: 16000,
   });
@@ -147,7 +155,7 @@ function terms(text) {
     .replace(/f[-‑– ]?(?:строк[а-я]*|strings?)/gu, "f-string");
   return new Set((normalized.match(/[\p{L}][\p{L}\p{N}.-]{2,}|\d+(?:\.\d+)+|\d{2,}/gu) || [])
     .map((word) => word.replace(/[.-]+$/, ""))
-    .filter((word) => !/^(?:это|как|для|что|где|про|или|когда|какие|почему|можно|найди|скажи|расскажи|официальн.*|the|and|for|how|what|with|about|latest)$/.test(word))
+    .filter((word) => !/^(?:это|как|для|что|где|про|или|когда|какие|какой|почему|можно|будет|быть|найди|скажи|расскажи|проверь|только|сайт[а-я]*|интернет[а-я]*|официальн.*|please|the|and|for|how|what|with|about|latest|will|when)$/.test(word))
     .map((word) => /[а-я]/.test(word) && word.length > 5 ? word.slice(0, -2) : word));
 }
 
@@ -267,33 +275,125 @@ async function readHtml(candidate, query) {
   return {title, url: candidate.url.href, ...(date ? {date} : {}), text: relevantText(content, query)};
 }
 
-export async function researchWeb(message, tavilyKey) {
-  const links = [...message.matchAll(/https?:\/\/[^\s<>"`]+/gi)];
+export async function researchWeb(message, tavilyKey, options) {
+  return readSearch(searchPlan(message, options), tavilyKey);
+}
+
+const WEB_LINK = /https?:\/\/[^\s<>"`]+/gi;
+const TOOL_PAGE = /reverse[ -]image[ -]search|search[ -]by[ -]image|поиск по картинке|поиск похожих фото|plagiarism checker|similar[ -]images|captcha|cookie policy/iu;
+const TOOL_QUERY = /поиск.{0,12}(?:картин|фото|изображен)|плагиат|(?:reverse|search by) image/iu;
+
+function extractQuery(plan, direct) {
+  const typed = plan.text.replace(WEB_LINK, " ");
+  const context = normalizeNames(plan.profile?.aliases ? typed.replace(plan.profile.aliases, plan.profile.name) : typed);
+  const query = direct ? context : webQuery(context);
+  const topic = query.replace(START_OF_FACT_QUESTION, "").trim() || query;
+  const product = terms(plan.profile?.name || "");
+  const essential = [...terms(topic)].filter((word) => !product.has(word));
+  const latinNames = essential.filter((word) => /^[a-z][a-z.-]+$/i.test(word));
+  const phrase = latinNames.join(" ");
+  // A product name and an item name should both point to the same part of a page.
+  const named = plan.profile && /[а-яё]/i.test(typed) && latinNames.length >= 2 && latinNames.length <= 4
+    && topic.toLowerCase().includes(phrase) ? latinNames : [];
+  return {typed, context, query, topic, essential: essential.length ? essential : [...terms(topic)], named, product};
+}
+
+function relevance(page, keywords, direct = false) {
+  if (TOOL_PAGE.test(page.title + " " + page.url) && !TOOL_QUERY.test(keywords.query)) return -1;
+  if (direct) return 1;
+  const title = terms(page.title);
+  const exact = normalizeNames(page.title).toLowerCase().replace(/\s+[—–-]\s+википедия$/i, "").trim()
+    === keywords.topic.toLowerCase();
+  if (exact) return 10;
+  const focus = keywords.named.length ? keywords.named : keywords.essential;
+  if (!focus.length) return -1;
+  const inTitle = focus.filter((word) => title.has(word)).length;
+  // The chosen passages keep neighboring terms together without counting separate mentions on an entire page.
+  const blocks = page.text.split(/\n\s*\n/);
+  if (keywords.named.length) {
+    const phrase = keywords.named.join(" ");
+    const hasProduct = [...keywords.product].some((word) => title.has(word));
+    const anchored = [page.title, ...blocks].some((block) => {
+      const text = " " + block.toLowerCase().replace(/[^a-z0-9.]+/g, " ");
+      const words = terms(block);
+      return text.includes(" " + phrase) && (page.official || hasProduct || [...keywords.product].some((word) => words.has(word)));
+    });
+    if (!anchored) return -1;
+  }
+  const inPassage = Math.max(0, ...blocks.map((block) => {
+    const words = terms(block);
+    return focus.filter((word) => words.has(word)).length;
+  }));
+  const minimum = keywords.named.length || Math.min(3, Math.max(Math.min(focus.length, 2), Math.ceil(focus.length / 2)));
+  if (focus.length === 1 && !inTitle && !page.official) return -1;
+  if (Math.max(inTitle, inPassage) < minimum) return -1;
+  return inTitle * 3 + inPassage;
+}
+
+async function officialIndex(profile, keywords) {
+  if (!profile?.index) return [];
+  const html = await fetchText(profile.index, {headers: {Accept: "text/html"}, limit: 1_800_000, timeout: 5000});
+  const entries = new Map();
+  for (const [, href] of html.matchAll(/href=["']([^"']*\/news\/[^"']+)["']/gi)) {
+    const link = publicUrl(new URL(decodeEntities(href), profile.index).href);
+    if (!link || !withinSites(link.hostname, profile.domains) || /\/news\/(?:tag|category)\//i.test(link.pathname)) continue;
+    const title = link.pathname.split("/").filter(Boolean).at(-1).replaceAll("-", " ");
+    const words = terms(title);
+    if (keywords.essential.some((word) => words.has(word))) entries.set(link.href, {url: link, title});
+    if (entries.size >= 6) break;
+  }
+  return [...entries.values()];
+}
+
+export async function readSearch(plan, tavilyKey) {
+  if (plan.error) return [];
+  const links = [...plan.text.matchAll(WEB_LINK)];
   const given = new Map();
+  const inScope = (url) => !plan.domains.length || withinSites(url.hostname, plan.domains);
   for (const [link] of links) {
     const url = publicUrl(link.replace(/[),.!?\]»]+$/, ""));
-    if (url) given.set(url.href, {url});
+    if (url && inScope(url)) given.set(url.href, {url});
   }
-  const typed = message.replace(/https?:\/\/[^\s<>"`]+/gi, " ");
-  const context = normalizeNames(typed);
-  const query = given.size ? context : webQuery(context);
-  const topic = query.replace(START_OF_FACT_QUESTION, "").trim() || query;
+  const keywords = extractQuery(plan, given.size > 0);
+  const {typed, context, query, topic, essential} = keywords;
+  const deep = plan.mode === "deep";
+  const maxCandidates = deep ? 9 : 4;
+  const maxSources = deep ? MAX_SEARCH_SOURCES : 3;
   if (links.length && !given.size) return [];
-  if (!given.size && !query) return [];
-  if (!given.size && tavilyKey) {
-    try {
-      const results = await tavily(query, tavilyKey);
-      if (results.length) return [...new Map(results.map((page) => [page.url, page])).values()].slice(0, MAX_SOURCES);
-    } catch {
-      // The public search remains available if the optional provider fails.
-    }
+  if (!given.size && !essential.length) return [];
+  let candidates = [...given.values()].slice(0, maxCandidates);
+  const pages = new Map();
+  function collect(page) {
+    const url = publicUrl(page.url);
+    if (!url || !inScope(url) || pages.has(url.href)) return;
+    const official = withinSites(url.hostname, plan.official);
+    const enriched = {...page, url: url.href, ...(official ? {official: true} : {})};
+    const score = relevance(enriched, keywords, given.size > 0);
+    if (score >= 0) pages.set(url.href, {page: enriched, score: score + (official ? 7 : 0)});
   }
-  let candidates = [...given.values()].slice(0, MAX_CANDIDATES);
   if (!given.size) {
     const russian = /[а-яё]/i.test(typed);
-    const results = await Promise.allSettled([discover(query), encyclopedia(topic, russian)]);
-    if (results.every(({status}) => status === "rejected")) throw new Error("Search providers unavailable");
-    const [web, wiki] = results.map((result) => result.value || []);
+    const scoped = plan.domains.length ? plan.domains : plan.official.slice(0, deep ? 2 : 1);
+    const subjectQuery = [plan.profile?.name, ...essential].filter(Boolean).join(" ");
+    const variants = new Set();
+    if (!plan.domains.length) {
+      variants.add(query);
+      if (deep && subjectQuery !== query) variants.add(subjectQuery);
+    }
+    for (const host of scoped) variants.add(subjectQuery + " site:" + host);
+    if (deep && plan.domains.length && scoped[0] && subjectQuery !== query) variants.add(query + " site:" + scoped[0]);
+    const requestLimit = tavilyKey ? 5 : 6;
+    const attempts = [...variants].slice(0, requestLimit - 1).map(discover);
+    const wikiHost = russian ? "ru.wikipedia.org" : "en.wikipedia.org";
+    if (attempts.length < requestLimit && (!plan.domains.length || withinSites(wikiHost, plan.domains))) {
+      attempts.push(encyclopedia(topic, russian));
+    }
+    if (attempts.length < requestLimit && plan.profile?.index && inScope(new URL(plan.profile.index))) {
+      attempts.push(officialIndex(plan.profile, keywords));
+    }
+    const provider = tavilyKey ? tavily(query, tavilyKey, plan) : Promise.resolve([]);
+    const [results, extra] = await Promise.all([Promise.allSettled(attempts), provider.catch(() => [])]);
+    for (const page of extra) collect(page);
     const words = terms(topic);
     const years = [...words].filter((word) => /^\d{2,4}$/.test(word));
     const score = ({title}) => {
@@ -301,21 +401,27 @@ export async function researchWeb(message, tavilyKey) {
       const overlap = [...terms(title)].filter((word) => words.has(word)).length;
       return overlap * 2 + (normalizedTitle === topic.toLowerCase() ? 4 : 0);
     };
-    const matchingWiki = wiki.filter(({title}) => {
+    const found = results.flatMap((result) => result.value || []).filter(({title, url}) => {
       const year = title.match(/\((\d{2,4})\)/)?.[1];
-      return !year || !years.length || years.includes(year);
+      return inScope(url) && (!year || !years.length || years.includes(year))
+        && (!TOOL_PAGE.test(title + " " + url.href) || TOOL_QUERY.test(query));
     });
-    candidates = chooseCandidates([...web, ...matchingWiki].sort((a, b) => score(b) - score(a)));
+    const version = plan.profile?.name === "Python" ? query.match(/\b3\.\d{1,2}\b/)?.[0] : "";
+    if (version && /what.s new|release notes|измен[а-я]*|нового|обновлен[а-я]*|pep|f-string|f-строк/iu.test(query)) {
+      const url = new URL("https://docs.python.org/" + version + "/whatsnew/" + version + ".html");
+      if (inScope(url)) found.unshift({url, title: "What’s New In Python " + version});
+    }
+    if (!found.length && !pages.size && results.every(({status}) => status === "rejected")) {
+      throw new Error("Search providers unavailable");
+    }
+    const priority = (candidate) => score(candidate) + (withinSites(candidate.url.hostname, plan.official) ? 5 : 0);
+    candidates = chooseCandidates(found.sort((a, b) => priority(b) - priority(a)), maxCandidates);
   }
-  const results = await Promise.allSettled(candidates.map((candidate) => readPage(candidate, context)));
-  const pages = new Map();
-  const queryTerms = terms(topic);
-  for (const result of results) {
-    if (result.status !== "fulfilled" || !result.value || pages.has(result.value.url)) continue;
-    const page = result.value;
-    const pageTerms = terms(page.title + " " + page.text);
-    const overlap = [...queryTerms].filter((term) => pageTerms.has(term)).length;
-    if (given.size || overlap >= Math.min(2, queryTerms.size)) pages.set(page.url, page);
+  for (let offset = 0; offset < candidates.length; offset += 5) {
+    const results = await Promise.allSettled(candidates.slice(offset, offset + 5).map((candidate) => readPage(candidate, context)));
+    for (const result of results) {
+      if (result.status === "fulfilled" && result.value) collect(result.value);
+    }
   }
-  return [...pages.values()].slice(0, MAX_SOURCES);
+  return [...pages.values()].sort((a, b) => b.score - a.score).slice(0, maxSources).map(({page}) => page);
 }

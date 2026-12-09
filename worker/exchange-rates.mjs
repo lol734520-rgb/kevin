@@ -59,6 +59,6 @@ export async function exchangeRate({currency, date, yearEnd}) {
   return {
     answer: heading + " — 1 " + currency.code + " = " + NUMBER.format(amount / nominal) + " ₽ [1]." + since
       + "\n\nЭто курс Банка России. В обменниках и банках цена может отличаться.",
-    sources: [{title: "Банк России — официальные курсы валют", url: source.href, date: effective.split(".").reverse().join("-")}],
+    sources: [{title: "Банк России — официальные курсы валют", url: source.href, date: effective.split(".").reverse().join("-"), official: true}],
   };
 }

@@ -109,6 +109,10 @@ dialog .pairing-error { color: #ffc1c8 }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: .55rem }
 .compose-tools { display: flex; gap: .5rem; flex-wrap: wrap }
 #web-search[aria-pressed="true"] { border-color: var(--mint); background: #28423d; color: var(--mint) }
+.search-options { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem; margin: .25rem .1rem .75rem; padding: .6rem; border-radius: .65rem; background: #151927 }
+.search-options label { display: grid; flex: 1 1 9rem; min-width: 0; gap: .25rem; font-size: .79rem; color: var(--muted) }
+.search-options select, .search-options input { width: 100%; min-width: 0; border: 1px solid #434c63; border-radius: .45rem; color: var(--text); background: #232838; padding: .35rem .45rem; font: inherit }
+.search-options input[aria-invalid="true"] { border-color: #e98f8f }
 .entry-sources { margin-top: .75rem; border-top: 1px solid #434c63; padding-top: .55rem; font-size: .9rem; white-space: normal }
 .entry-sources summary { cursor: pointer; color: var(--mint) }
 .entry-sources ol { margin: .55rem 0 0; padding-left: 1.4rem }

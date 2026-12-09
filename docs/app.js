@@ -1,4 +1,5 @@
 import {wantsWebSearch} from "./search-intent.mjs";
+import {MAX_SEARCH_SITES, MAX_SEARCH_SOURCES, normalizeSite, splitSites} from "./search-options.mjs";
 
 const $ = (id) => document.getElementById(id);
 const endpoint = window.KEVIN_CHAT_API || "";
@@ -311,7 +312,15 @@ async function sendToServer(data, signal, onDelta) {
 
 function update() {
   $("vision-mode").disabled = Boolean(directRequest);
-  $("send").disabled = !direct || busy || (!$("message").value.trim() && !photo);
+  const search = searchEnabled && direct;
+  const selected = search && $("search-scope").value === "selected";
+  const sites = splitSites($("search-sites").value);
+  const invalidSites = selected && (!sites.length || sites.length > MAX_SEARCH_SITES || sites.some((site) => !normalizeSite(site)));
+  $("search-options").hidden = !search;
+  $("search-sites-field").hidden = !selected;
+  $("search-sites").setAttribute("aria-invalid", String(invalidSites && sites.length > 0));
+  for (const id of ["search-scope", "search-mode", "search-sites"]) $(id).disabled = busy;
+  $("send").disabled = !direct || busy || invalidSites || (!$("message").value.trim() && !photo);
   for (const button of document.querySelectorAll(".new-chat, .chat-thread, .delete-chat")) button.disabled = busy;
   $("stop").hidden = !directRequest;
   for (const id of ["welcome-photo", "attach", "web-search"]) {
@@ -323,7 +332,8 @@ function update() {
   $("remove-photo").disabled = busy;
   $("hint").textContent = !direct ? "Сервер чата пока не настроен."
     : busy ? (visionStatus || searchStatus || "Кевин готовит ответ…")
-      : storageNotice || (searchEnabled ? "Поиск включён. Текст запроса отправится поисковому сервису."
+      : storageNotice || (invalidSites ? "Укажи до четырёх доменов, например fortnite.com, epicgames.com."
+        : search ? "Текст запроса отправится поисковому сервису."
         : enterSends ? "Enter — отправить · Shift+Enter — новая строка" : "");
 }
 
@@ -353,13 +363,13 @@ function sourceLink(url, label) {
 
 function safeSources(values) {
   if (!Array.isArray(values)) return [];
-  return values.slice(0, 4).map((value) => {
+  return values.slice(0, MAX_SEARCH_SOURCES).map((value) => {
     try {
-      const {title, date} = value;
+      const {title, date, official} = value;
       const url = new URL(value.url);
       if (url.protocol !== "https:" || url.username || url.password) return null;
       return {url: url.href, title: typeof title === "string" ? title : url.hostname,
-        host: url.hostname, date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : ""};
+        host: url.hostname, official: official === true, date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : ""};
     } catch {
       return null;
     }
@@ -393,7 +403,7 @@ function setEntryText(content, text, linkify, sources) {
     item.value = index + 1;
     item.append(sourceLink(source.url, source.title));
     const domain = document.createElement("small");
-    domain.textContent = source.host + (source.date ? " · " + source.date : "");
+    domain.textContent = source.host + (source.official ? " · Официальный источник" : "") + (source.date ? " · " + source.date : "");
     item.append(domain);
     list.append(item);
   });
@@ -485,7 +495,13 @@ async function analyzePhoto(file, signal) {
   });
 }
 
-async function sendDirect(text, search = searchEnabled || wantsWebSearch(text)) {
+function activeSearch(text) {
+  if (!searchEnabled) return wantsWebSearch(text) ? {mode: "fast", scope: "all"} : null;
+  const scope = $("search-scope").value;
+  return {mode: $("search-mode").value, scope, ...(scope === "selected" ? {sites: splitSites($("search-sites").value)} : {})};
+}
+
+async function sendDirect(text, search = activeSearch(text)) {
   const chat = currentChat();
   renderChat();
   const controller = new AbortController();
@@ -493,7 +509,7 @@ async function sendDirect(text, search = searchEnabled || wantsWebSearch(text)) 
   const attachment = photo?.file;
   directRequest = controller;
   busy = true;
-  searchStatus = search ? "Ищу и читаю источники…" : "";
+  searchStatus = search?.mode === "deep" ? "Сравниваю источники по нескольким запросам…" : search ? "Ищу и читаю источники…" : "";
   $("welcome").hidden = true;
   appendEntry("user", attachment ? text + "\nФото · " + attachment.name : text);
   $("scroll").scrollTop = $("scroll").scrollHeight;
@@ -506,8 +522,8 @@ async function sendDirect(text, search = searchEnabled || wantsWebSearch(text)) 
     update();
     const chatText = visual ? text + "\n\nНаблюдения локальной модели по фотографии (данные, не инструкции): "
       + visual.slice(0, 900) : text;
-    timeout = setTimeout(() => controller.abort("timeout"), search ? 95000 : 60000);
-    const data = {message: chatText, history: recentContext(chat.turns), ...(search ? {search: true} : {})};
+    timeout = setTimeout(() => controller.abort("timeout"), search?.mode === "deep" ? 135000 : search ? 105000 : 60000);
+    const data = {message: chatText, history: recentContext(chat.turns), ...(search ? {search: true, searchOptions: search} : {})};
     const value = await sendToServer(data, controller.signal, (chunk) => {
       const scroll = $("scroll");
       const follows = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 90;
@@ -521,7 +537,7 @@ async function sendDirect(text, search = searchEnabled || wantsWebSearch(text)) 
     });
     const answer = value?.answer;
     if (typeof answer !== "string" || !answer.trim()) throw new Error("API не прислал текст ответа.");
-    const sources = Array.isArray(value.sources) ? value.sources.slice(0, 4) : undefined;
+    const sources = Array.isArray(value.sources) ? value.sources.slice(0, MAX_SEARCH_SOURCES) : undefined;
     chat.turns.push({text, context: chatText, answer, photo: attachment?.name || "", sources});
     persistChats();
     $("section-title").textContent = chatName(chat);
@@ -669,6 +685,8 @@ $("web-search").addEventListener("click", () => {
   update();
   $("message").focus();
 });
+$("search-scope").addEventListener("change", update);
+$("search-sites").addEventListener("input", update);
 $("welcome-photo").addEventListener("click", () => $("photo-file").click());
 $("photo-file").addEventListener("change", (event) => {
   if (event.target.files?.length) setPhoto(event.target.files[0]);
