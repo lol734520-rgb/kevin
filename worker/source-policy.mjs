@@ -1,6 +1,12 @@
 import {inlineSites, MAX_SEARCH_SITES, normalizeSite, withoutInlineSites} from "../docs/search-options.mjs";
 
 const OFFICIAL = [
+  {pattern: /\bfable\b|ф[эе]йб[лль]/iu, domains: ["xbox.com", "fablethegame.com", "playground-games.com"],
+    name: "Fable", aliases: /(?<!\p{L})ф[эе]йбл[а-я]*(?!\p{L})/giu,
+    releasePages: [
+      {url: "https://www.xbox.com/en-US/games/fable", title: "Fable — дата выхода на Xbox"},
+      {url: "https://www.fablethegame.com/en-US/news/fable-faq", title: "Fable — ответы разработчиков"},
+    ]},
   {pattern: /fortnite|фортн[аэ]йт/iu, domains: ["fortnite.com", "epicgames.com"],
     index: "https://www.fortnite.com/news?lang=en-US", name: "Fortnite", aliases: /фортн[аэ]йт[а-я]*/giu},
   {pattern: /\bepic games\b|эпик геймс/iu, domains: ["epicgames.com", "fortnite.com"], name: "Epic Games"},

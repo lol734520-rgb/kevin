@@ -6,9 +6,12 @@ const WIKI_HEADERS = {Accept: "application/json", "User-Agent": "KevinAssistant/
 const START_OF_FACT_QUESTION = /^(?:(?:подскажи|скажи),?\s+)?(?:(?:когда|в каком году)\s+(?:(?:был[аио]?|были)\s+)?(?:созда[а-я]+|основа[а-я]+|появил[а-я]+|откры[а-я]+|запусти[а-я]+)|что такое|кто такой|кто такая)(?!\p{L})\s*/iu;
 const ENGLISH_FOUNDING = /^(?:when|in what year) (?:was|were) (.+?) (?:founded|created|opened|launched)$/i;
 const RELEASE_UPDATES = /what(?:['’]s| is) new|release notes|(?<!\p{L})(?:нового|изменени[а-я]+|новшеств[а-я]*)(?!\p{L})/giu;
+const RELEASE_DATE = /release date|launch date|when\s+(?:will\s+.+?\s+(?:come out|be released)|is\s+.+?\s+coming out)|(?:когда\s+(?:выйдет|выходит|выш[а-я]+|будет\s+релиз)|дат[а-я]+\s+(?:выхода|релиза))(?!\p{L})/giu;
+const RELEASE_DATE_STATEMENT = /\b(?:available|launch(?:es|ing)?|releas(?:es|ed|ing)?)\s+(?:on\s+)?(?:\d{1,2}\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december)(?:\s+\d{1,2}(?:st|nd|rd|th)?[,]?)?\s+20\d{2}\b/giu;
 
 function normalizeNames(text) {
-  return text.replace(/(?<![\p{L}\p{N}])ют(?:уб|ьюб|юб)(?:а|у|ом|е)?(?![\p{L}\p{N}])/giu, "YouTube");
+  return text.replace(/(?<![\p{L}\p{N}])ют(?:уб|ьюб|юб)(?:а|у|ом|е)?(?![\p{L}\p{N}])/giu, "YouTube")
+    .replace(/(?<!\p{L})инфинити[ -]+токен[а-я]*(?!\p{L})/giu, "Infinity Token");
 }
 
 export function publicUrl(value) {
@@ -154,11 +157,13 @@ async function tavily(query, key, plan) {
 function terms(text) {
   const normalized = normalizeNames(text).toLowerCase().replaceAll("ё", "е")
     .replace(RELEASE_UPDATES, "release-update")
+    .replace(RELEASE_DATE, "release-date")
+    .replace(RELEASE_DATE_STATEMENT, "$& release-date")
     .replace(/(?:созда[а-я]+|основа[а-я]+|появил[а-я]+|запусти[а-я]+|founded|established|created|launched)(?=$|[^\p{L}])/gu, "основан")
     .replace(/f[-‑– ]?(?:строк[а-я]*|strings?)/gu, "f-string");
   return new Set((normalized.match(/[\p{L}][\p{L}\p{N}.-]{2,}|\d+(?:\.\d+)+|\d{2,}/gu) || [])
     .map((word) => word.replace(/[.-]+$/, ""))
-    .filter((word) => !/^(?:это|как|для|что|где|про|или|когда|какие|какой|почему|можно|будет|быть|найди|скажи|расскажи|проверь|только|сайт[а-я]*|интернет[а-я]*|официальн.*|please|the|and|for|how|what|with|about|latest|will|when|was|were)$/.test(word))
+    .filter((word) => !/^(?:это|как|для|что|где|про|или|когда|какие|какой|почему|можно|будет|быть|найди|скажи|расскажи|проверь|только|сайт[а-я]*|интернет[а-я]*|информаци[а-я]*|официальн.*|please|the|and|for|how|what|with|about|latest|will|when|was|were)$/.test(word))
     .map((word) => /[а-я]/.test(word) && word.length > 5 ? word.slice(0, -2) : word));
 }
 
@@ -175,7 +180,8 @@ function relevantText(content, query) {
   const ranked = blocks.map((block, index) => {
     const words = terms(block);
     const topical = [...queryTerms].filter((word) => words.has(word)).length;
-    const score = topical * 10 + Math.min(block.length, 500) / 500;
+    const datedRelease = queryTerms.has("release-date") && words.has("release-date") && /\b20\d{2}\b/.test(block);
+    const score = topical * 10 + (datedRelease ? 8 : 0) + Math.min(block.length, 500) / 500;
     return {index, block, score};
   }).sort((a, b) => b.score - a.score || a.index - b.index);
   if (releaseOverview !== -1) {
@@ -304,13 +310,15 @@ function extractQuery(plan, direct) {
   const query = direct ? context : webQuery(context);
   const topic = query.replace(START_OF_FACT_QUESTION, "").replace(ENGLISH_FOUNDING, "$1").trim() || query;
   const product = terms(plan.profile?.name || "");
-  const essential = [...terms(topic)].filter((word) => !product.has(word));
-  const latinNames = essential.filter((word) => /^[a-z][a-z.-]+$/i.test(word));
+  const topicTerms = terms(topic);
+  const essential = [...topicTerms].filter((word) => !product.has(word));
+  const latinNames = essential.filter((word) => /^[a-z][a-z.-]+$/i.test(word) && !["release-date", "release-update"].includes(word));
   const phrase = latinNames.join(" ");
   // A product name and an item name should both point to the same part of a page.
   const named = plan.profile && /[а-яё]/i.test(typed) && latinNames.length >= 2 && latinNames.length <= 4
     && topic.toLowerCase().includes(phrase) ? latinNames : [];
-  return {typed, context, query, topic, essential: essential.length ? essential : [...terms(topic)], named, product};
+  return {typed, context, query, topic, essential: essential.length ? essential : [...topicTerms], named, product,
+    release: topicTerms.has("release-date")};
 }
 
 function relevance(page, keywords, direct = false) {
@@ -390,7 +398,7 @@ export async function readSearch(plan, tavilyKey) {
   if (!given.size) {
     const russian = /[а-яё]/i.test(typed);
     const scoped = plan.domains.length ? plan.domains : plan.official.slice(0, deep ? 2 : 1);
-    const subjectQuery = [plan.profile?.name, ...essential].filter(Boolean).join(" ");
+    const subjectQuery = [plan.profile?.name, ...essential.map((word) => word === "release-date" ? "release date" : word)].filter(Boolean).join(" ");
     const variants = new Set();
     if (!plan.domains.length) {
       variants.add(query);
@@ -422,6 +430,12 @@ export async function readSearch(plan, tavilyKey) {
       return inScope(url) && (!year || !years.length || years.includes(year))
         && (!TOOL_PAGE.test(title + " " + url.href) || TOOL_QUERY.test(query));
     });
+    if (keywords.release) {
+      for (const page of plan.profile?.releasePages || []) {
+        const url = new URL(page.url);
+        if (inScope(url)) found.unshift({url, title: page.title, primary: true});
+      }
+    }
     const version = plan.profile?.name === "Python" ? query.match(/\b3\.\d{1,2}\b/)?.[0] : "";
     if (version && (terms(query).has("release-update") || /измен[а-я]*|обновлен[а-я]*|pep|f-string|f-строк/iu.test(query))) {
       const url = new URL("https://docs.python.org/" + version + "/whatsnew/" + version + ".html");
@@ -430,7 +444,8 @@ export async function readSearch(plan, tavilyKey) {
     if (!found.length && !pages.size && results.every(({status}) => status === "rejected")) {
       throw new Error("Search providers unavailable");
     }
-    const priority = (candidate) => score(candidate) + (withinSites(candidate.url.hostname, plan.official) ? 5 : 0);
+    const priority = (candidate) => score(candidate) + (withinSites(candidate.url.hostname, plan.official) ? 5 : 0)
+      + (candidate.primary ? 10 : 0);
     candidates = chooseCandidates(found.sort((a, b) => priority(b) - priority(a)), maxCandidates);
   }
   for (let offset = 0; offset < candidates.length; offset += 5) {
