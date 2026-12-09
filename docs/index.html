@@ -18,7 +18,6 @@
   <div class="shell">
     <aside class="rail" aria-label="Режимы Кевина">
       <a class="brand" href="./" aria-label="Кевин, главная"><span class="brand-mark" aria-hidden="true">К</span><strong>Кевин</strong></a>
-      <button type="button" class="button secondary" id="open-history" aria-haspopup="dialog">Чаты</button>
       <nav class="tabs chat-history" id="desktop-history" aria-label="История чатов">
         <button type="button" class="button secondary new-chat">＋ Новый чат</button>
         <input type="search" class="chat-search" aria-label="Поиск по чатам" placeholder="Поиск по чатам">
@@ -28,11 +27,19 @@
     </aside>
     <main>
       <header class="topbar">
+        <a class="brand mobile-brand" href="./" aria-label="Кевин, главная"><span class="brand-mark" aria-hidden="true">К</span><strong>Кевин</strong></a>
         <span id="section-title">Новый чат</span>
         <div class="top-actions">
-          <button type="button" class="button secondary" id="install" hidden>Установить</button>
-          <button type="button" class="button secondary" id="speech-stop" hidden>Стоп звука</button>
-          <button type="button" class="button secondary" id="settings">Настройки</button>
+          <button type="button" class="button secondary icon-action" id="install" aria-label="Установить Кевина" title="Установить Кевина" hidden>
+            <span class="action-icon install-icon" aria-hidden="true">↓</span><span class="action-label" aria-hidden="true">Установить</span>
+          </button>
+          <button type="button" class="button secondary icon-action" id="speech-stop" aria-label="Остановить звук" title="Остановить звук" hidden>
+            <span class="action-icon stop-icon" aria-hidden="true"></span><span class="action-label" aria-hidden="true">Стоп звука</span>
+          </button>
+          <button type="button" class="button secondary" id="open-history" aria-haspopup="dialog" aria-controls="history-dialog">Чаты</button>
+          <button type="button" class="button secondary icon-action" id="settings" aria-label="Настройки" aria-haspopup="dialog" aria-controls="settings-dialog" title="Настройки">
+            <span class="action-icon settings-icon" aria-hidden="true">⚙︎</span><span class="action-label" aria-hidden="true">Настройки</span>
+          </button>
         </div>
       </header>
       <div class="workspace">
@@ -52,40 +59,50 @@
           </div>
           <div class="composer-area">
             <form id="composer" class="composer">
-              <label class="sr-only" for="message">Сообщение или задача</label>
-              <div id="attachment" class="attachment" hidden>
-                <img id="attachment-preview" alt="Прикреплённое фото">
-                <div><strong id="attachment-name"></strong><small id="attachment-mode">Быстро · в браузере</small></div>
-                <button class="dismiss" type="button" id="remove-photo" aria-label="Убрать фото">×</button>
-              </div>
-              <textarea rows="2" id="message" maxlength="2800" placeholder="Напиши Кевину…"></textarea>
-              <div id="search-options" class="search-options" hidden>
-                <label for="search-mode">Глубина
-                  <select id="search-mode">
-                    <option value="fast">Быстрый поиск</option>
-                    <option value="deep">Глубокий поиск</option>
-                  </select>
-                </label>
-                <label for="search-scope">Где искать
-                  <select id="search-scope">
-                    <option value="all">Весь интернет</option>
-                    <option value="official">Официальные источники</option>
-                    <option value="selected">Выбранные сайты</option>
-                  </select>
-                </label>
-                <label id="search-sites-field" for="search-sites" hidden>Домены через запятую
-                  <input id="search-sites" type="text" maxlength="420" placeholder="fortnite.com, epicgames.com" spellcheck="false" autocapitalize="off">
-                </label>
+              <div class="composer-body">
+                <label class="sr-only" for="message">Сообщение или задача</label>
+                <div id="attachment" class="attachment" hidden>
+                  <img id="attachment-preview" alt="Прикреплённое фото">
+                  <div><strong id="attachment-name"></strong><small id="attachment-mode">Быстро · в браузере</small></div>
+                  <button class="dismiss" type="button" id="remove-photo" aria-label="Убрать фото">×</button>
+                </div>
+                <textarea rows="2" id="message" maxlength="2800" placeholder="Напиши Кевину…"></textarea>
+                <div id="search-options" class="search-options" hidden>
+                  <label for="search-mode">Глубина
+                    <select id="search-mode">
+                      <option value="fast">Быстрый</option>
+                      <option value="deep">Глубокий</option>
+                    </select>
+                  </label>
+                  <label for="search-scope">Где искать
+                    <select id="search-scope">
+                      <option value="all">Весь интернет</option>
+                      <option value="official">Официальные</option>
+                      <option value="selected">Выбранные</option>
+                    </select>
+                  </label>
+                  <label id="search-sites-field" for="search-sites" hidden>Домены через запятую
+                    <input id="search-sites" type="text" maxlength="420" placeholder="fortnite.com, epicgames.com" spellcheck="false" autocapitalize="off">
+                  </label>
+                </div>
               </div>
               <div class="composer-bar">
                 <div class="compose-tools">
-                  <button type="button" class="button secondary" id="attach" hidden>Фото</button>
-                  <button type="button" class="button secondary" id="web-search" aria-pressed="false" aria-controls="search-options" hidden>Поиск в интернете</button>
+                  <button type="button" class="button secondary icon-action" id="attach" aria-label="Прикрепить фото" title="Прикрепить фото" hidden>
+                    <span class="action-icon image-icon" aria-hidden="true"></span><span class="action-label" aria-hidden="true">Фото</span>
+                  </button>
+                  <button type="button" class="button secondary icon-action" id="web-search" aria-label="Поиск в интернете" title="Поиск в интернете" aria-pressed="false" aria-controls="search-options" hidden>
+                    <span class="action-icon search-icon" aria-hidden="true"></span><span class="action-label" aria-hidden="true">Поиск в интернете</span>
+                  </button>
                   <input type="file" id="photo-file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
                 </div>
                 <div class="submit-group">
-                  <button type="button" id="stop" class="button secondary" hidden>Остановить</button>
-                  <button type="submit" class="button primary" id="send" disabled>Отправить</button>
+                  <button type="button" id="stop" class="button secondary icon-action" aria-label="Остановить" title="Остановить" hidden>
+                    <span class="action-icon stop-icon" aria-hidden="true"></span><span class="action-label" aria-hidden="true">Остановить</span>
+                  </button>
+                  <button type="submit" class="button primary icon-action" id="send" aria-label="Отправить" title="Отправить" disabled>
+                    <span class="action-icon send-icon" aria-hidden="true"></span><span class="action-label" aria-hidden="true">Отправить</span>
+                  </button>
                 </div>
               </div>
             </form>

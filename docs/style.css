@@ -136,12 +136,6 @@ dialog { max-height: calc(100dvh - 2rem); overflow-y: auto }
 .sliders output { color: var(--mint); font-variant-numeric: tabular-nums }
 .sliders input[type="range"] { padding: 0; accent-color: var(--mint) }
 .large-chat .messages .entry:not(.event), .large-chat .composer textarea { font-size: 1.16rem }
-@media (max-width: 435px) {
-  .topbar > #section-title { display: none }
-  .top-actions { margin-left: auto; gap: .38rem }
-  .top-actions .button { padding-inline: .5rem; font-size: .82rem }
-  .top-actions .status { font-size: .8rem }
-}
 .approval { padding: .8rem; margin-block: .9rem; border: 1px solid #47786c; background: #222f34; border-radius: .7rem }
 .approval h3 { margin: 0; font-size: .99rem; color: var(--mint) }
 .approval p { margin: .45rem 0 }
@@ -153,24 +147,6 @@ dialog { max-height: calc(100dvh - 2rem); overflow-y: auto }
   .workspace:has(.inspector:not([hidden])) .inspector { order: -1; width: 100%; border-left: 0; border-bottom: 1px solid var(--line); padding-block: .6rem; max-height: 32dvh }
   .workspace:has(.inspector:not([hidden])) .monitor { min-height: 4rem; max-width: 19rem }
   .workspace:has(.inspector:not([hidden])) .welcome { margin-top: .35rem }
-}
-@media (max-width: 620px) {
-  .shell { display: flex; flex-direction: column; height: 100dvh }
-  .rail { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: .4rem; padding: .55rem .6rem; border-right: 0; border-bottom: 1px solid #252837 }
-  .brand { gap: .35rem; font-size: 1rem; padding: 0 }
-  .brand-mark { height: 1.83rem; width: 1.83rem; border-radius: .55rem }
-  .tabs { display: flex; margin: 0; gap: .22rem }
-  .nav-button { padding: .44rem .5rem; white-space: nowrap; gap: .32rem; font-size: .82rem }
-  .nav-button .rail-icon, .rail-footer { display: none }
-  main { height: auto; flex: 1; min-height: 0; grid-template-rows: 54px minmax(0, 1fr) }
-  .topbar { padding-inline: .7rem }
-  .top-actions { gap: .42rem }
-  .scroll { padding-inline: .76rem }
-  .welcome { margin-top: .25rem }
-  .orbit { transform: scale(.85); margin-bottom: .5rem }
-  .composer-area { padding-inline: .62rem }
-  .suggestions button { padding: .64rem; grid-template-columns: 1.5rem 1fr; gap: .2rem .35rem }
-  .suggestion-icon { width: 1.4rem; height: 1.55rem }
 }
 .chat-history { min-height: 0; gap: .65rem }
 .chat-list { display: grid; align-content: start; gap: .22rem; overflow: auto; min-height: 0 }
@@ -187,17 +163,60 @@ dialog { max-height: calc(100dvh - 2rem); overflow-y: auto }
 .chat-thread { text-align: left; border: 0; border-radius: .55rem; background: transparent; color: var(--muted); padding: .62rem .7rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .chat-thread:hover, .chat-thread[aria-current="true"] { color: var(--text); background: #232738 }
 .new-chat { width: 100%; margin-bottom: .35rem; text-align: left }
-#open-history { display: none }
+#open-history, .mobile-brand, .action-icon { display: none }
 #history-dialog { max-height: min(80dvh, 32rem); overflow: auto }
 #section-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .top-actions { flex-shrink: 0 }
 .beta { color: var(--mint); font-size: .75rem; margin-inline-start: .22rem; border: 1px solid #3b605f; border-radius: .35rem; padding: .1rem .35rem }
-.android .composer-area { padding-bottom: max(.6rem, env(safe-area-inset-bottom)) }
-.android .button, .android .chat-thread { min-height: 44px }
-.android .composer textarea { resize: none; font-size: 16px }
-@media (max-width: 720px), (pointer: coarse) and (max-width: 950px) {
-  .shell { display: flex; flex-direction: column; height: 100dvh }
-  .rail { flex-direction: row; align-items: center; justify-content: space-between; padding: .5rem .75rem; border-right: 0; border-bottom: 1px solid #252837 }
-  #desktop-history { display: none }
-  #open-history { display: inline-flex }
+.compact-layout .shell { display: block; min-height: 0 }
+.compact-layout .rail, .compact-layout #section-title { display: none }
+.compact-layout main { grid-template-rows: auto minmax(0, 1fr) }
+.compact-layout .topbar { min-height: 56px; padding: max(.32rem, env(safe-area-inset-top)) max(.62rem, env(safe-area-inset-right)) .32rem max(.62rem, env(safe-area-inset-left)); gap: .42rem; background: var(--rail) }
+.compact-layout .mobile-brand { display: inline-flex; gap: .42rem; min-width: 0; padding: 0; font-size: 1.08rem }
+.compact-layout .mobile-brand strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.compact-layout .brand-mark { flex: 0 0 auto; width: 2rem; height: 2rem; border-radius: .65rem }
+.compact-layout .top-actions { gap: .32rem }
+.compact-layout #open-history { display: inline-flex; padding-inline: .65rem }
+.compact-layout .button, .compact-layout .chat-thread { min-height: 44px }
+.compact-layout .icon-action { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border-radius: .74rem }
+.compact-layout .icon-action .action-label { display: none }
+.compact-layout .action-icon { display: inline-grid; position: relative; place-items: center; width: 1.17rem; height: 1.17rem; line-height: 1 }
+.compact-layout .settings-icon { font: 1.24rem/1 "Segoe UI Symbol", system-ui, sans-serif }
+.compact-layout .install-icon { height: 1rem; font-size: 1.05rem; border-bottom: 1.5px solid currentColor }
+.compact-layout .stop-icon::before { content: ""; width: .68rem; height: .68rem; border-radius: .12rem; background: currentColor }
+.compact-layout .send-icon::before { content: ""; width: .56rem; height: .56rem; position: absolute; top: .21rem; border-top: 2px solid currentColor; border-left: 2px solid currentColor; transform: rotate(45deg) }
+.compact-layout .send-icon::after { content: ""; position: absolute; top: .29rem; width: 2px; height: .72rem; border-radius: 1px; background: currentColor }
+.compact-layout .search-icon::before { content: ""; position: absolute; width: .72rem; height: .72rem; inset: .08rem auto auto .08rem; border: 1.6px solid currentColor; border-radius: 50% }
+.compact-layout .search-icon::after { content: ""; position: absolute; width: .45rem; height: 1.6px; top: .8rem; left: .65rem; border-radius: 1px; background: currentColor; transform: rotate(45deg) }
+.compact-layout .image-icon { width: 1.12rem; height: .9rem; border: 1.6px solid currentColor; border-radius: .2rem; overflow: hidden }
+.compact-layout .image-icon::before { content: ""; position: absolute; width: .21rem; height: .21rem; top: .12rem; left: .17rem; border-radius: 50%; background: currentColor }
+.compact-layout .image-icon::after { content: ""; position: absolute; width: .54rem; height: .54rem; right: -.04rem; bottom: -.24rem; transform: rotate(45deg); border: 1.4px solid currentColor; border-radius: .08rem }
+.compact-layout .scroll { padding: .85rem clamp(.65rem, 3vw, 1.2rem) }
+.compact-layout .messages { gap: .65rem }
+.compact-layout .entry { max-width: 92%; padding: .68rem .82rem }
+.compact-layout .welcome { margin-top: .25rem }
+.compact-layout .orbit { transform: scale(.85); margin-bottom: .5rem }
+.compact-layout .composer-area { padding: .45rem clamp(.55rem, 3vw, 1.2rem) max(.52rem, env(safe-area-inset-bottom)) }
+.compact-layout .conversation:has(.welcome:not([hidden])) .composer-area { padding-bottom: max(.65rem, env(safe-area-inset-bottom)) }
+.compact-layout .composer { display: flex; flex-direction: column; max-height: 65dvh; padding: .46rem .5rem; border-radius: 1rem }
+.compact-layout .composer-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain }
+.compact-layout .composer textarea { resize: none; min-height: 2.85rem; padding: .35rem .4rem; font-size: 1rem }
+.compact-layout.large-chat .composer textarea { font-size: 1.12rem }
+.compact-layout .composer-bar { flex: 0 0 auto; gap: .4rem }
+.compact-layout .compose-tools { flex-wrap: nowrap; gap: .42rem }
+.compact-layout .submit-group { flex: 0 0 auto }
+.compact-layout .composer:has(#stop:not([hidden])) :is(#send, .search-options) { display: none }
+.compact-layout #stop { color: #ffced2; border-color: #704e60; background: #352a3a }
+.compact-layout .search-options { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: .42rem; margin: .2rem 0 .45rem; padding: .48rem }
+.compact-layout #search-sites-field { grid-column: 1 / -1 }
+.compact-layout .search-options label { font-size: .77rem }
+.compact-layout .search-options :is(select, input) { min-height: 40px; font-size: .9rem; text-overflow: ellipsis }
+.compact-layout .search-options input { font-size: 1rem }
+.compact-layout .hint { margin-top: .35rem; font-size: .78rem }
+.compact-layout .hint:empty { display: none }
+.compact-layout dialog { width: min(28rem, calc(100vw - 1.3rem)); padding: .9rem; overscroll-behavior: contain }
+.compact-layout dialog .dismiss { width: 44px; height: 44px }
+@media (max-width: 620px) {
+  .compact-layout .suggestions button { padding: .64rem; grid-template-columns: 1.5rem 1fr; gap: .2rem .35rem }
+  .compact-layout .suggestion-icon { width: 1.4rem; height: 1.55rem }
 }

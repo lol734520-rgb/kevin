@@ -7,6 +7,7 @@ let busy = false;
 const direct = Boolean(endpoint);
 const storageKey = "kevin-chats-v1:" + location.pathname.replace(/index\.html$/, "");
 const android = navigator.userAgentData?.platform === "Android" || /\bAndroid\b/i.test(navigator.userAgent);
+const compactViewport = matchMedia("(max-width: 720px), (pointer: coarse) and (max-width: 950px)");
 const drafts = new Map();
 let storageNotice = "";
 let {chats, activeId} = loadChats();
@@ -333,7 +334,7 @@ function update() {
   $("hint").textContent = !direct ? "Сервер чата пока не настроен."
     : busy ? (visionStatus || searchStatus || "Кевин готовит ответ…")
       : storageNotice || (invalidSites ? "Укажи до четырёх доменов, например fortnite.com, epicgames.com."
-        : search ? "Текст запроса отправится поисковому сервису."
+        : search ? "Запрос отправится поисковому сервису."
         : enterSends ? "Enter — отправить · Shift+Enter — новая строка" : "");
 }
 
@@ -719,6 +720,11 @@ for (const suggestion of document.querySelectorAll("[data-prompt]")) {
 
 updateSettings();
 document.body.classList.toggle("android", android);
+function updateLayout() {
+  document.body.classList.toggle("compact-layout", android || compactViewport.matches);
+}
+updateLayout();
+compactViewport.addEventListener("change", updateLayout);
 if (activeId) renderChat();
 else newChat();
 update();
