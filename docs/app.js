@@ -20,7 +20,11 @@ let visionMode = localStorage.getItem("kevin-vision-mode") === "accurate" ? "acc
 let visionStatus = "";
 const synthesis = window.speechSynthesis;
 let speechEnabled = localStorage.getItem("kevin-read-replies") === "yes";
-let voiceChoice = localStorage.getItem("kevin-voice-uri") || "";
+let voiceChoice = localStorage.getItem("kevin-voice-engine") || "neural";
+const neuralVoice = window.createKevinVoice((message, active) => {
+  $("voice-status").textContent = message;
+  $("speech-stop").hidden = !active;
+});
 let speechRate = savedNumber("kevin-speech-rate", 95, 75, 130);
 let speechVolume = savedNumber("kevin-speech-volume", 100, 0, 100);
 let largeText = localStorage.getItem("kevin-large-text") === "yes";
@@ -215,31 +219,44 @@ function russianVoices() {
 function updateVoices() {
   const voices = russianVoices();
   const list = $("browser-voice");
-  list.replaceChildren();
-  for (const [uri, label] of [["", "По умолчанию"], ...voices.map((voice) => [voice.voiceURI, voice.name])]) {
+  const options = [];
+  if (neuralVoice.available) options.push(["neural", "Кевин · нейроголос"]);
+  if (synthesis) options.push(["system", "Системный голос"], ...voices.map((voice) => [voice.voiceURI, voice.name]));
+  list.replaceChildren(...options.map(([uri, label]) => {
     const option = document.createElement("option");
     option.value = uri;
     option.textContent = label;
-    list.append(option);
-  }
-  list.value = voices.some((voice) => voice.voiceURI === voiceChoice) ? voiceChoice : "";
-  list.disabled = !voices.length;
+    return option;
+  }));
+  list.value = options.some(([id]) => id === voiceChoice) ? voiceChoice : options[0]?.[0] || "";
+  const available = options.length > 0;
+  list.disabled = !available;
   $("speak-replies").checked = speechEnabled;
-  $("speak-replies").disabled = !synthesis;
-  $("test-voice").disabled = !synthesis;
-  $("stop-voice").disabled = !synthesis;
-  $("speech-rate").disabled = !synthesis;
-  $("speech-volume").disabled = !synthesis;
-  $("voice-help").textContent = !synthesis ? "Браузер не поддерживает озвучку."
-    : !voices.length ? "Русский голос можно добавить в настройках устройства."
-      : "Для озвучки ответов микрофон не нужен.";
+  for (const id of ["speak-replies", "test-voice", "stop-voice", "speech-rate", "speech-volume"]) {
+    $(id).disabled = !available;
+  }
+  $("voice-help").textContent = !available ? "Озвучка недоступна в этом браузере."
+    : list.value === "neural" ? "Русская нейроозвучка на устройстве. Первая загрузка модели — около 400 МБ."
+      : "Используется голос из настроек устройства.";
+}
+
+function stopSpeech() {
+  neuralVoice.stop();
+  synthesis?.cancel();
 }
 
 function say(text, test = false) {
-  if (!synthesis || (!speechEnabled && !test)) return;
+  if (!speechEnabled && !test) return;
+  stopSpeech();
+  if (voiceChoice === "neural" && neuralVoice.available) {
+    visionWorker?.terminate();
+    visionWorker = null;
+    neuralVoice.play(text, speechRate / 100, speechVolume / 100);
+    return;
+  }
+  if (!synthesis) return;
   const clean = text.replace(/```[\s\S]*?```/g, " Фрагмент кода в чате. ").replace(/[*#`]/g, "").trim();
   if (!clean) return;
-  synthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(clean);
   const voices = russianVoices();
   utterance.voice = voices.find((voice) => voice.voiceURI === voiceChoice)
@@ -247,6 +264,8 @@ function say(text, test = false) {
   utterance.lang = "ru-RU";
   utterance.rate = speechRate / 100;
   utterance.volume = speechVolume / 100;
+  $("speech-stop").hidden = false;
+  utterance.onend = utterance.onerror = () => { $("speech-stop").hidden = true; };
   synthesis.speak(utterance);
 }
 
@@ -357,6 +376,7 @@ function setPhoto(file) {
 }
 
 async function analyzePhoto(file, signal) {
+  neuralVoice.release();
   const mode = visionMode;
   const modeLabel = mode === "accurate" ? "Точнее" : "Быстро";
   visionStatus = "Загружаю модель для режима «" + modeLabel + "»…";
@@ -554,14 +574,21 @@ $("vision-mode").addEventListener("change", (event) => {
 $("speak-replies").addEventListener("change", (event) => {
   speechEnabled = event.target.checked;
   localStorage.setItem("kevin-read-replies", speechEnabled ? "yes" : "no");
-  if (!speechEnabled) synthesis?.cancel();
+  if (speechEnabled && voiceChoice === "neural") neuralVoice.unlock();
+  else if (!speechEnabled) stopSpeech();
 });
 $("browser-voice").addEventListener("change", (event) => {
   voiceChoice = event.target.value;
-  localStorage.setItem("kevin-voice-uri", voiceChoice);
+  localStorage.setItem("kevin-voice-engine", voiceChoice);
+  stopSpeech();
+  if (voiceChoice === "neural") neuralVoice.unlock();
+  updateVoices();
 });
-$("test-voice").addEventListener("click", () => say("Привет! Я Ке́вин. Озвучка работает.", true));
-$("stop-voice").addEventListener("click", () => synthesis?.cancel());
+$("test-voice").addEventListener("click", () => say(
+  "Привет! Я Ке́вин. Если кто-то звонит, я подожду. А потом мы продолжим разговор.", true,
+));
+$("stop-voice").addEventListener("click", stopSpeech);
+$("speech-stop").addEventListener("click", stopSpeech);
 $("speech-rate").addEventListener("input", (event) => {
   speechRate = Number(event.target.value);
   localStorage.setItem("kevin-speech-rate", String(speechRate));
@@ -598,6 +625,7 @@ $("message").addEventListener("keydown", (event) => {
 });
 $("composer").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (speechEnabled && voiceChoice === "neural") neuralVoice.unlock();
   const text = $("message").value.trim();
   if ($("send").disabled) return;
   await sendDirect(text || "Опиши, что видно на фото.");
