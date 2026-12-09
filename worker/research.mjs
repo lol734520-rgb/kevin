@@ -23,12 +23,12 @@ export function publicUrl(value) {
   }
 }
 
-async function fetchText(url, {headers, limit, timeout, body}) {
+async function fetchText(url, {headers, limit, timeout, body, transform}) {
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), timeout);
   let reader;
   try {
-    const response = await fetch(url, {
+    let response = await fetch(url, {
       headers,
       ...(body ? {method: "POST", body} : {}),
       redirect: "manual",
@@ -38,6 +38,7 @@ async function fetchText(url, {headers, limit, timeout, body}) {
       await response.body?.cancel();
       throw new Error("Source unavailable");
     }
+    if (transform) response = transform(response);
     reader = response.body.getReader();
     const decoder = new TextDecoder();
     let size = 0;
@@ -149,6 +150,14 @@ function relevantText(content, query) {
 }
 
 async function readPage(candidate, query) {
+  if (typeof HTMLRewriter === "function") {
+    try {
+      const page = await readHtml(candidate, query);
+      if (page) return page;
+    } catch {
+      // Try the public reader when the page cannot be fetched from the Worker.
+    }
+  }
   const body = await fetchText("https://r.jina.ai/" + candidate.url.href, {
     headers: {
       Accept: "application/json",
@@ -169,6 +178,52 @@ async function readPage(candidate, query) {
       || /captcha detected|target url returned error/i.test(String(page.warning || ""))) return null;
   const date = typeof page.publishedTime === "string" ? page.publishedTime.match(/^\d{4}-\d{2}-\d{2}/)?.[0] : undefined;
   return {title, url: url.href, ...(date ? {date} : {}), text: relevantText(content, query)};
+}
+
+async function readHtml(candidate, query) {
+  const parts = {body: "", main: "", article: "", title: ""};
+  const capture = (name) => ({
+    text(chunk) {
+      if (parts[name].length < 300000) parts[name] += chunk.text;
+    },
+  });
+  let published = "";
+  const rewriter = new HTMLRewriter();
+  for (const selector of ["script", "style", "noscript", "svg", "nav", "footer", "aside", "[hidden]"]) {
+    rewriter.on(selector, {element(element) { element.remove(); }});
+  }
+  for (const name of Object.keys(parts)) rewriter.on(name, capture(name));
+  // Preserve paragraph boundaries in the extracted text.
+  for (const tag of ["p", "h1", "h2", "h3", "h4", "pre", "li", "tr", "br"]) {
+    rewriter.on(tag, {
+      element() {
+        for (const name of ["body", "main", "article"]) {
+          if (parts[name].length > 0 && parts[name].length < 300000) parts[name] += "\n\n";
+        }
+      },
+    });
+  }
+  rewriter.on('meta[property="article:published_time"]', {
+    element(element) { published = element.getAttribute("content") || ""; },
+  });
+  await fetchText(candidate.url, {
+    headers: {Accept: "text/html, application/xhtml+xml", "User-Agent": "KevinAssistant/1.0 (https://github.com/lol734520-rgb/kevin)"},
+    limit: 1_800_000,
+    timeout: 8500,
+    transform(response) {
+      if (!/^(?:text\/html|application\/xhtml\+xml)\b/i.test(response.headers.get("Content-Type") || "")) {
+        return new Response("");
+      }
+      return rewriter.transform(response);
+    },
+  });
+  const content = [parts.article, parts.main, parts.body].map((part) => part.trim())
+    .find((part) => part.length >= 240);
+  const title = (parts.title.trim() || candidate.title || candidate.url.hostname)
+    .replace(/\s+/g, " ").slice(0, 180);
+  if (!content || /^(?:just a moment|access denied|attention required|security check|page not found|verify you are human)\b/i.test(title)) return null;
+  const date = published.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+  return {title, url: candidate.url.href, ...(date ? {date} : {}), text: relevantText(content, query)};
 }
 
 export async function researchWeb(message, tavilyKey) {
