@@ -359,11 +359,11 @@ export class TextToSpeech {
 /**
  * Load voice style from JSON files
  */
-export async function loadVoiceStyle(voiceStylePaths, verbose = false) {
+export async function loadVoiceStyle(voiceStylePaths, verbose = false, fetchAsset = fetch) {
     const bsz = voiceStylePaths.length;
 
     // Read first file to get dimensions
-    const firstResponse = await fetch(voiceStylePaths[0]);
+    const firstResponse = await fetchAsset(voiceStylePaths[0]);
     const firstStyle = await firstResponse.json();
 
     const ttlDims = firstStyle.style_ttl.dims;
@@ -382,8 +382,7 @@ export async function loadVoiceStyle(voiceStylePaths, verbose = false) {
 
     // Fill in the data
     for (let i = 0; i < bsz; i++) {
-        const response = await fetch(voiceStylePaths[i]);
-        const voiceStyle = await response.json();
+        const voiceStyle = i === 0 ? firstStyle : await (await fetchAsset(voiceStylePaths[i])).json();
 
         // Flatten TTL data
         const ttlData = voiceStyle.style_ttl.data.flat(Infinity);
@@ -412,8 +411,8 @@ export async function loadVoiceStyle(voiceStylePaths, verbose = false) {
 /**
  * Load configuration from JSON
  */
-export async function loadCfgs(onnxDir) {
-    const response = await fetch(`${onnxDir}/tts.json`);
+export async function loadCfgs(onnxDir, fetchAsset = fetch) {
+    const response = await fetchAsset(`${onnxDir}/tts.json`);
     const cfgs = await response.json();
     return cfgs;
 }
@@ -421,8 +420,8 @@ export async function loadCfgs(onnxDir) {
 /**
  * Load text processor
  */
-export async function loadTextProcessor(onnxDir) {
-    const response = await fetch(`${onnxDir}/unicode_indexer.json`);
+export async function loadTextProcessor(onnxDir, fetchAsset = fetch) {
+    const response = await fetchAsset(`${onnxDir}/unicode_indexer.json`);
     const indexer = await response.json();
     return new UnicodeProcessor(indexer);
 }
@@ -430,18 +429,20 @@ export async function loadTextProcessor(onnxDir) {
 /**
  * Load ONNX model
  */
-export async function loadOnnx(onnxPath, options) {
-    const session = await ort.InferenceSession.create(onnxPath, options);
+export async function loadOnnx(onnxPath, options, fetchAsset = fetch) {
+    const response = await fetchAsset(onnxPath);
+    if (!response.ok) throw new Error("Could not load speech model: " + response.status);
+    const session = await ort.InferenceSession.create(await response.arrayBuffer(), options);
     return session;
 }
 
 /**
  * Load all TTS components
  */
-export async function loadTextToSpeech(onnxDir, sessionOptions = {}, progressCallback = null) {
+export async function loadTextToSpeech(onnxDir, sessionOptions = {}, progressCallback = null, fetchAsset = fetch) {
     console.log('Using WebAssembly/WebGPU for inference');
 
-    const cfgs = await loadCfgs(onnxDir);
+    const cfgs = await loadCfgs(onnxDir, fetchAsset);
 
     const dpPath = `${onnxDir}/duration_predictor.onnx`;
     const textEncPath = `${onnxDir}/text_encoder.onnx`;
@@ -460,13 +461,13 @@ export async function loadTextToSpeech(onnxDir, sessionOptions = {}, progressCal
         if (progressCallback) {
             progressCallback(modelPaths[i].name, i + 1, modelPaths.length);
         }
-        const session = await loadOnnx(modelPaths[i].path, sessionOptions);
+        const session = await loadOnnx(modelPaths[i].path, sessionOptions, fetchAsset);
         sessions.push(session);
     }
 
     const [dpOrt, textEncOrt, vectorEstOrt, vocoderOrt] = sessions;
 
-    const textProcessor = await loadTextProcessor(onnxDir);
+    const textProcessor = await loadTextProcessor(onnxDir, fetchAsset);
     const textToSpeech = new TextToSpeech(cfgs, textProcessor, dpOrt, textEncOrt, vectorEstOrt, vocoderOrt);
 
     return { textToSpeech, cfgs };

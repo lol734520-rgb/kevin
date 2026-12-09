@@ -4,15 +4,41 @@ import {speechPhrases} from "./voice-text.js";
 
 const MODEL = "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323";
 const DICTIONARY = "https://huggingface.co/ruaccent/accentuator/resolve/d7dee9e0261be2e2588830c8dd3810a9442db01c/dictionary";
+const CACHE = "kevin-voice-assets-v1";
 env.wasm.numThreads = 1;
 env.wasm.proxy = false;
 env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/";
 
 let engine;
 let dictionary;
+let cache;
+
+async function fetchSpeechAsset(url) {
+  cache ??= globalThis.caches?.open(CACHE).catch(() => null);
+  const storage = await cache;
+  const cached = await storage?.match(url).catch(() => null);
+  if (cached) return cached;
+
+  if (url.endsWith(".onnx")) {
+    self.postMessage({type: "status", text: "Скачиваю файлы нейроголоса. Первая загрузка — около 400 МБ…"});
+  }
+  const request = () => fetch(url, {cache: "force-cache", credentials: "omit"});
+  const response = await request();
+  if (!response.ok || !response.body) throw new Error("Не удалось получить файл нейроголоса: " + response.status);
+  if (!storage) return response;
+  try {
+    // Stream to storage first, without cloning a model that can exceed 200 MB.
+    await storage.put(url, response);
+    const saved = await storage.match(url);
+    if (saved) return saved;
+  } catch {
+    if (!response.bodyUsed) return response;
+  }
+  return request();
+}
 
 async function loadDictionary(name) {
-  const response = await fetch(DICTIONARY + "/" + name + ".json.gz");
+  const response = await fetchSpeechAsset(DICTIONARY + "/" + name + ".json.gz");
   if (!response.ok || !response.body) throw new Error("Словарь недоступен.");
   return new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).json();
 }
@@ -25,10 +51,10 @@ function dictionaryForSpeech() {
 
 self.onmessage = async ({data}) => {
   try {
-    if (!engine) self.postMessage({type: "status", text: "Загружаю нейроголос. Это происходит при первом использовании…"});
+    if (!engine) self.postMessage({type: "status", text: "Подготавливаю нейроголос…"});
     engine ??= Promise.all([
-      loadTextToSpeech(MODEL + "/onnx", {executionProviders: ["wasm"]}),
-      loadVoiceStyle([MODEL + "/voice_styles/M1.json"]),
+      loadTextToSpeech(MODEL + "/onnx", {executionProviders: ["wasm"]}, null, fetchSpeechAsset),
+      loadVoiceStyle([MODEL + "/voice_styles/M1.json"], false, fetchSpeechAsset),
     ]);
     const [[{textToSpeech}, style], dictionaries] = await Promise.all([engine, dictionaryForSpeech()]);
     self.postMessage({type: "status", text: "Готовлю озвучку…"});
