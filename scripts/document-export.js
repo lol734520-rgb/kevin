@@ -76,7 +76,7 @@ async function powerpoint(layout, media) {
   const deck = new PptxGenJS();
   deck.layout = "LAYOUT_WIDE";
   deck.title = title;
-  const slides = slideLayout(layout);
+  const slides = slideLayout(layout, media?.slideLimit);
   const assets = await embedPhotos(media, slides);
   let embedded = 0;
   for (const [index, sheet] of slides.entries()) {

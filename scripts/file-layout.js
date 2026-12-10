@@ -38,7 +38,7 @@ function itemOf(element) {
   return {label: label.slice(0, 60), text: lead ? text.slice(lead.textContent.length).replace(/^\s*[:–—-]?\s*/u, "").trim() : text};
 }
 
-export function slideLayout({body, heading, title, hints}) {
+export function slideLayout({body, heading, title, hints}, limit) {
   const sections = [];
   let subtitle = "";
   let section = {title: "Основные пункты", hints: hints.get(""), parts: [], itemCount: 0};
@@ -92,6 +92,12 @@ export function slideLayout({body, heading, title, hints}) {
       }
     }
     flush();
+  }
+  if (Number.isInteger(limit) && limit >= 2 && limit < slides.length) {
+    // Keep the topics in order and preserve the closing slide. Drop repeated continuation titles first.
+    const remaining = slides.slice(0, -1);
+    const unique = remaining.filter((slide, index) => !index || slide.title !== remaining[index - 1].title);
+    return [...(unique.length >= limit - 1 ? unique : remaining).slice(0, limit - 1), slides.at(-1)];
   }
   return slides;
 }

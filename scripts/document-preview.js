@@ -99,7 +99,7 @@ function previewSlide(sheet, theme, index, images) {
 export function createPreview(text, format, fallback, media) {
   const layout = fileLayout(text, fallback, format === "pptx");
   if (format === "pptx") {
-    const slides = slideLayout(layout);
+    const slides = slideLayout(layout, media?.slideLimit);
     return {title: layout.title, count: slides.length, render(index) {
       return previewSlide(slides[index], layout.theme, index, photosOnSlide(media, index, slides[index]));
     }};

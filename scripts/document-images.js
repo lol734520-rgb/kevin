@@ -11,6 +11,7 @@ const EXPLICIT = /\b(?:porn\w*|erotic\w*|nudit\w*|nudes?|sex acts?)\b|(?:пор�
 const STOP_WORDS = new Set("photo photos photograph photographs image images picture pictures view close closeup education educational general overview background illustration realistic editorial concept human people life everyday daily science biology file jpeg jpg png фото фотография фотографии изображение картинка общий обзор человека человек жизни биология биологии".split(" "));
 const HUMAN_BIOLOGY = /(?:биолог[а-яё]*.*(?:жизн|человек)|(?:жизн|человек).*биолог|human biology|biology.*(?:human|everyday|daily)|(?:human|everyday|daily).*biology)/iu;
 const PEOPLE = /\b(?:person|people|adults?|humans?|m[ae]n|wom[ae]n|children|child|bab(?:y|ies)|boys?|girls?|students?|runners?)\b/iu;
+const HUMAN_TISSUE = /(?:клетк|ткан|организм|\b(?:cells?|tissue|histology)\b)/iu;
 
 function safeUrl(value, hosts, path) {
   try {
@@ -106,13 +107,14 @@ async function findCommons(query, signal) {
   }
 }
 
-function rankedPhotos(candidates, query, subject, targetRatio) {
+function rankedPhotos(candidates, query, subject, targetRatio, requireHuman) {
   const wanted = keywords(query);
   const context = keywords(subject);
   return candidates.flatMap(({photo, name, description, categories, rank}) => {
     const metadata = [name, description, categories].join(" ");
     if (!isRelevantPhoto(photo, metadata, subject)) return [];
     if (/\b(?:person|people|adults?|children|child|m[ae]n|wom[ae]n)\b/iu.test(query) && !PEOPLE.test(metadata)) return [];
+    if (requireHuman && !/\b(?:humans?|homo sapiens|he ?la cells?)\b|(?:человеч|человек)/iu.test(metadata)) return [];
     const strong = new Set(keywords(photo.title + " " + name));
     const detail = new Set([...keywords(description), ...keywords(categories)]);
     const has = (word) => strong.has(word) || detail.has(word);
@@ -144,14 +146,21 @@ function tasksFor(slides, title, mode) {
       });
     }
     const subject = index === 0 ? title : slide.title;
-    return [{index, item: -1, subject, queries: queriesFor(slide.photoQuery, subject, index === 0), ratio: index === 0 ? 1 : 1.2}];
+    const requireHuman = index > 0 && HUMAN_BIOLOGY.test(title) && HUMAN_TISSUE.test(subject);
+    const queries = queriesFor(slide.photoQuery, subject, index === 0)
+      .filter((query) => !requireHuman || !/\b(?:animals?|fish)\b/iu.test(query) || /\bhuman\b/iu.test(query));
+    if (requireHuman) {
+      if (/клетк|cells?/iu.test(subject)) queries.push("human epithelial cells microscope");
+      if (/ткан|tissue/iu.test(subject)) queries.push("human tissue histology");
+    }
+    return [{index, item: -1, subject, queries, requireHuman, ratio: index === 0 ? 1 : 1.2}];
   });
 }
 
-export async function collectPresentationPhotos(text, fallback, mode, signal) {
+export async function collectPresentationPhotos(text, fallback, mode, signal, slideLimit) {
   const layout = fileLayout(text, fallback, true);
-  const tasks = tasksFor(slideLayout(layout), layout.title, mode);
-  const result = {requested: tasks.length, entries: []};
+  const tasks = tasksFor(slideLayout(layout, slideLimit), layout.title, mode);
+  const result = {requested: tasks.length, entries: [], slideLimit};
   const used = new Set();
   const matches = new Map();
   const total = deadline(signal, 38000);
@@ -163,10 +172,10 @@ export async function collectPresentationPhotos(text, fallback, mode, signal) {
   try {
     for (let offset = 0; offset < Math.min(tasks.length, MAX_SLOTS) && !total.signal.aborted; offset += 4) {
       const batch = tasks.slice(offset, Math.min(offset + 4, MAX_SLOTS));
-      const results = await Promise.all(batch.map(async ({queries, subject, ratio}) => {
+      const results = await Promise.all(batch.map(async ({queries, subject, ratio, requireHuman}) => {
         for (const query of queries) {
           if (total.signal.aborted) break;
-          const photos = rankedPhotos(await search(query), query, subject, ratio);
+          const photos = rankedPhotos(await search(query), query, subject, ratio, requireHuman);
           if (photos.length) return photos;
         }
         return [];
