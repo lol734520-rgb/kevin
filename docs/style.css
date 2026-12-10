@@ -139,6 +139,19 @@ main { min-width: 0; min-height: 0; height: 100%; display: grid; grid-template-r
 .file-slide-cards li { margin: 0; padding: .42em .65em; border-top: 2px solid var(--file-accent); background: #fff }
 .file-slide-table { font-size: clamp(.5rem, 2.05cqi, 1.02rem) }
 .file-slide-page { position: absolute; bottom: 3%; right: 6%; color: var(--file-muted); font-size: clamp(.5rem, 1.55cqi, .9rem) }
+.file-slide-body { flex: 1 1 auto; min-height: 0 }
+.file-slide-has-photo .file-slide-body { display: grid; grid-template-columns: minmax(0, 1.06fr) minmax(0, .94fr); gap: 4%; padding-bottom: 1.6% }
+.file-slide-image { display: block; min-width: 0; width: 100%; object-fit: cover; background: var(--file-edge) }
+.file-slide-side-photo { min-height: 0; height: 100%; border-radius: .2em }
+.file-slide-cover-photo { position: absolute; inset: 0 0 0 auto; width: 45.6%; height: 100% }
+.file-slide-cover.file-slide-has-photo .file-slide-cover-content { max-width: 49% }
+.file-slide-has-photo .file-slide-items { display: block; list-style: disc; padding-inline-start: 1em }
+.file-slide-card-photo { aspect-ratio: 2.7 / 1; margin-bottom: .35em }
+.file-slide-count-4 .file-slide-card-photo { aspect-ratio: 5 / 1 }
+.file-photo-credits { padding: .5rem .65rem; color: var(--muted); font-size: .79rem; overflow-wrap: anywhere }
+.file-photo-credits summary { color: var(--mint); cursor: pointer }
+.file-photo-credits ul { margin: .4rem 0 0; padding-inline-start: 1rem }
+.chat-file-photo-note { color: var(--muted); font-size: .82rem; margin: -.25rem 0 .55rem }
 .format-chip { min-height: 2rem; margin: .25rem .25rem .05rem; font-size: .8rem }
 .action-dialog { width: min(28rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.15rem; border-color: #3b465c; background: #1d2232; overflow-y: auto }
 .action-dialog-top { margin-bottom: .85rem }

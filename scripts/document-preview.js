@@ -1,4 +1,5 @@
 import {fileLayout, slideLayout} from "./file-layout.js";
+import {photosOnSlide} from "./document-images.js";
 
 function node(tag, className = "", text) {
   const element = document.createElement(tag);
@@ -12,16 +13,51 @@ function themed(element, theme) {
   return element;
 }
 
-function previewSlide(sheet, theme, index) {
+function previewPhoto(photo, className = "") {
+  const image = node("img", "file-slide-image " + className);
+  image.src = photo.url;
+  image.alt = photo.title || "Фото для слайда";
+  image.referrerPolicy = "no-referrer";
+  image.decoding = "async";
+  return image;
+}
+
+function photoCredits(frame, images) {
+  if (!images.length) return frame;
+  const container = node("div", "file-slide-preview");
+  const details = node("details", "file-photo-credits");
+  details.append(node("summary", "", "Источники фото"));
+  const list = node("ul");
+  for (const {photo} of images) {
+    const item = node("li");
+    const link = node("a", "", [photo.title, photo.author, photo.license].filter(Boolean).join(" · "));
+    link.href = photo.source;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    item.append(link);
+    list.append(item);
+  }
+  details.append(list);
+  container.append(frame, details);
+  return container;
+}
+
+function previewSlide(sheet, theme, index, images) {
   const frame = themed(node("article", "file-slide file-slide-" + sheet.type), theme);
+  const mainPhoto = images.find(({item}) => item === -1)?.photo;
+  const itemPhotos = new Map(images.filter(({item}) => item >= 0).map(({item, photo}) => [item, photo]));
+  if (mainPhoto) frame.classList.add("file-slide-has-photo");
   if (sheet.type === "cover") {
     const cover = node("div", "file-slide-cover-content");
     cover.append(node("h3", "", sheet.title));
     if (sheet.subtitle) cover.append(node("p", "", sheet.subtitle));
     frame.append(cover);
-    return frame;
+    if (mainPhoto) frame.append(previewPhoto(mainPhoto, "file-slide-cover-photo"));
+    return photoCredits(frame, images);
   }
   frame.append(node("h3", "", sheet.title));
+  const body = node("div", "file-slide-body");
+  let content;
   if (sheet.type === "table") {
     const table = node("table", "file-slide-table");
     const scroll = node("div", "file-slide-table-scroll");
@@ -31,28 +67,36 @@ function previewSlide(sheet, theme, index) {
       table.append(row);
     }
     scroll.append(table);
-    frame.append(scroll);
+    content = scroll;
   } else {
     const group = node("ul", "file-slide-items");
-    if (sheet.type === "cards") group.classList.add("file-slide-count-" + sheet.items.length);
-    for (const item of sheet.items) {
+    if (!mainPhoto && (sheet.type === "cards" || itemPhotos.size)) {
+      frame.classList.add("file-slide-cards");
+      group.classList.add("file-slide-count-" + sheet.items.length);
+    }
+    for (const [i, item] of sheet.items.entries()) {
       const block = node("li");
+      const photo = itemPhotos.get(i);
+      if (photo) block.append(previewPhoto(photo, "file-slide-card-photo"));
       if (item.label) block.append(node("strong", "", item.label));
       if (item.text) block.append(node("p", "", item.text));
       group.append(block);
     }
-    frame.append(group);
+    content = group;
   }
+  body.append(content);
+  if (mainPhoto) body.append(previewPhoto(mainPhoto, "file-slide-side-photo"));
+  frame.append(body);
   frame.append(node("span", "file-slide-page", String(index + 1).padStart(2, "0")));
-  return frame;
+  return photoCredits(frame, images);
 }
 
-export function createPreview(text, format, fallback) {
-  const layout = fileLayout(text, fallback);
+export function createPreview(text, format, fallback, media) {
+  const layout = fileLayout(text, fallback, format === "pptx");
   if (format === "pptx") {
     const slides = slideLayout(layout);
     return {title: layout.title, count: slides.length, render(index) {
-      return previewSlide(slides[index], layout.theme, index);
+      return previewSlide(slides[index], layout.theme, index, photosOnSlide(media, index));
     }};
   }
   return {title: layout.title, count: 1, render() {
