@@ -198,6 +198,8 @@ main { min-width: 0; min-height: 0; height: 100%; display: grid; grid-template-r
 .sound-icon, .download-icon { font: 1.15rem/1 system-ui, sans-serif }
 .download-icon::after { content: ""; position: absolute; bottom: .4rem; width: .68rem; height: 1px; border-radius: 1px; background: currentColor }
 .composer-area { flex: 0 0 auto; width: min(100%, 50rem); margin: 0 auto; padding: .75rem 1.2rem 1rem }
+.chat-closed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem;
+  padding: .75rem; background: #1c2030; border: 1px solid #434c63; border-radius: .9rem; color: var(--muted); font-size: .88rem }
 .composer { position: relative; border: 1px solid #434c63; background: #1c2030; border-radius: 1.15rem; padding: .65rem .7rem; box-shadow: 0 6px 26px #00000029 }
 .composer:focus-within { border-color: #6fae9f }
 .composer textarea { display: block; width: 100%; resize: vertical; max-height: 14rem; min-height: 3.1rem; border: 0; outline: 0; color: var(--text); padding: .4rem .55rem; background: transparent }

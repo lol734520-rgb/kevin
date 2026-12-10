@@ -8,10 +8,10 @@
   <title>Кевин — рабочее пространство</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/kevin-192.png">
-  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="stylesheet" href="style.css?v=20">
   <script src="config.js" defer></script>
   <script src="voice-player.js" defer></script>
-  <script type="module" src="app.js?v=19"></script>
+  <script type="module" src="app.js?v=20"></script>
 </head>
 <body>
   <a class="skip" href="#message">К сообщению</a>
@@ -108,6 +108,10 @@
                 </div>
               </div>
             </form>
+            <div class="chat-closed" id="chat-closed" hidden>
+              <span role="status">Чат закрыт для новых сообщений.</span>
+              <button type="button" class="button primary new-chat" id="closed-new-chat">Новый чат</button>
+            </div>
             <p class="hint" id="hint" aria-live="polite"></p>
           </div>
         </section>

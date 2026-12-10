@@ -1,7 +1,7 @@
-const CACHE = "kevin-shell-v19";
+const CACHE = "kevin-shell-v20";
 const root = new URL("./", self.location.href);
 const shell = [
-  "./", "style.css?v=19", "app.js?v=19", "file-formats.mjs", "search-intent.mjs", "search-options.mjs", "voice-player.js", "config.js", "manifest.webmanifest",
+  "./", "style.css?v=20", "app.js?v=20", "file-formats.mjs", "search-intent.mjs", "search-options.mjs", "voice-player.js", "config.js", "manifest.webmanifest",
   "tools/markdown.js",
   "icons/kevin-192.png", "icons/kevin-512.png",
 ].map((path) => new URL(path, root).href);
