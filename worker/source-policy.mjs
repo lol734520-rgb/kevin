@@ -1,6 +1,9 @@
 import {inlineSites, MAX_SEARCH_SITES, normalizeSite, withoutInlineSites} from "../docs/search-options.mjs";
 
 const OFFICIAL = [
+  {pattern: /avengers.?\s+doomsday|мстител[ьяеи][^\n]{0,40}(?:доктор\s+дум|судн[а-я]+\s+день)/iu,
+    name: "Avengers Doomsday", domains: ["disney.com", "marvel.com", "disney.co.uk"],
+    releasePages: [{url: "https://movies.disney.com/avengers-doomsday", title: "Avengers: Doomsday — Disney Movies"}]},
   {pattern: /^(?=[\s\S]*(?:игр[а-я]*|\bgame\b|\bmotive\b))(?=[\s\S]*(?:железн[а-я]+\s+человек|iron\s+man))/iu,
     name: "Marvel Iron Man", domains: ["ea.com", "marvel.com"],
     article: /marvel(?:['’]s)?\s+iron man(?!\s+vr)|(?:motive|electronic arts)[\s\S]{0,500}\biron man|\biron man[\s\S]{0,500}(?:motive|electronic arts)/iu,

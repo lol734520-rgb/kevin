@@ -1,5 +1,7 @@
 import {wantsWebSearch} from "./search-intent.mjs";
 import {MAX_SEARCH_SITES, MAX_SEARCH_SOURCES, normalizeSite, splitSites} from "./search-options.mjs";
+import {FILE_FORMATS, detectFileFormat} from "./file-formats.mjs";
+import {renderMarkdown} from "./tools/markdown.js";
 
 const $ = (id) => document.getElementById(id);
 const endpoint = window.KEVIN_CHAT_API || "";
@@ -16,6 +18,12 @@ let editingChatId = null;
 let chatQuery = "";
 let directRequest = null;
 let photo = null;
+let documentAttachment = null;
+let attachmentError = "";
+let loadingAttachment = false;
+let selectedFormat = "";
+let actionMessage = null;
+const messageData = new WeakMap();
 let visionWorker = null;
 let visionWorkerMode = null;
 let visionMode = localStorage.getItem("kevin-vision-mode") === "accurate" ? "accurate" : "fast";
@@ -128,7 +136,8 @@ function deleteChat(id) {
     if (!chats.length) chats.push({id: crypto.randomUUID(), turns: []});
     activeId = chats[Math.min(index, chats.length - 1)].id;
     $("message").value = drafts.get(activeId) || "";
-    removePhoto();
+    clearAttachment();
+    selectedFormat = "";
     renderChat();
   } else {
     renderChatList();
@@ -144,7 +153,8 @@ function selectChat(id) {
   if (activeId) drafts.set(activeId, $("message").value);
   activeId = id;
   $("message").value = drafts.get(id) || "";
-  removePhoto();
+  clearAttachment();
+  selectedFormat = "";
   renderChat();
   persistChats();
   if ($("history-dialog").open) $("history-dialog").close();
@@ -172,11 +182,15 @@ function renderChat() {
   $("messages").replaceChildren();
   $("welcome").hidden = Boolean(chat?.turns.length);
   for (const turn of chat?.turns || []) {
-    appendEntry("user", turn.photo ? turn.text + "\nФото · " + turn.photo : turn.text);
-    appendEntry("assistant", turn.answer, turn.sources);
+    appendEntry("user", displayMessage(turn.text, turn.photo, turn.document), undefined, {editable: turn.text});
+    appendEntry("assistant", turn.answer, turn.sources, {format: turn.format});
   }
   $("scroll").scrollTop = $("scroll").scrollHeight;
   renderChatList();
+}
+
+function displayMessage(text, photoName, fileName) {
+  return text + (photoName ? "\nФото · " + photoName : fileName ? "\nФайл · " + fileName : "");
 }
 
 function recentContext(turns) {
@@ -321,34 +335,60 @@ function update() {
   $("search-sites-field").hidden = !selected;
   $("search-sites").setAttribute("aria-invalid", String(invalidSites && sites.length > 0));
   for (const id of ["search-scope", "search-mode", "search-sites"]) $(id).disabled = busy;
-  $("send").disabled = !direct || busy || invalidSites || (!$("message").value.trim() && !photo);
+  $("send").disabled = !direct || busy || loadingAttachment || invalidSites
+    || (!$("message").value.trim() && !photo && !documentAttachment);
   for (const button of document.querySelectorAll(".new-chat, .chat-thread, .delete-chat")) button.disabled = busy;
   $("stop").hidden = !directRequest;
   for (const id of ["welcome-photo", "attach", "web-search"]) {
     $(id).hidden = !direct;
     $(id).disabled = busy;
   }
-  $("attachment").hidden = !photo;
+  $("attachment").hidden = !photo && !documentAttachment;
+  $("attachment-preview").hidden = !photo;
+  $("attachment-symbol").hidden = !documentAttachment;
+  if (documentAttachment) {
+    $("attachment-name").textContent = documentAttachment.name;
+    $("attachment-mode").textContent = documentAttachment.partial ? "Прочитана часть текста" : "Текст готов к отправке";
+  } else updateVisionMode();
+  $("file-format-chip").hidden = !selectedFormat;
+  $("file-format-chip").disabled = busy;
+  if (selectedFormat) {
+    $("file-format-chip").textContent = "Создать " + FILE_FORMATS[selectedFormat] + " ×";
+    $("file-format-chip").setAttribute("aria-label", "Убрать формат " + FILE_FORMATS[selectedFormat]);
+  }
   $("web-search").setAttribute("aria-pressed", String(searchEnabled));
   $("remove-photo").disabled = busy;
   $("hint").textContent = !direct ? "Сервер чата пока не настроен."
     : busy ? (visionStatus || searchStatus || "Кевин готовит ответ…")
-      : storageNotice || (invalidSites ? "Укажи до четырёх доменов, например fortnite.com, epicgames.com."
+      : loadingAttachment ? "Читаю файл…" : attachmentError || storageNotice || (invalidSites ? "Укажи до четырёх доменов, например fortnite.com, epicgames.com."
         : search ? "Запрос отправится поисковому сервису."
         : enterSends ? "Enter — отправить · Shift+Enter — новая строка" : "");
 }
 
-function appendEntry(speaker, text, sources) {
+function appendEntry(speaker, text, sources, extras = {}) {
   const box = document.createElement("article");
   box.classList.add("entry", ["user", "assistant"].includes(speaker) ? speaker : "event");
   if (speaker === "user" || speaker === "assistant") {
+    const header = document.createElement("div");
+    header.className = "entry-header";
     const label = document.createElement("strong");
     label.textContent = speaker === "user" ? "Ты" : "Кевин";
-    box.append(label);
+    header.append(label);
+    const action = document.createElement("button");
+    action.type = "button";
+    action.className = "entry-action";
+    action.setAttribute("aria-label", "Действия с сообщением");
+    action.setAttribute("aria-haspopup", "dialog");
+    action.textContent = "⋯";
+    action.addEventListener("click", () => openMessageActions(box));
+    header.append(action);
+    box.append(header);
   }
-  const content = document.createElement("span");
+  messageData.set(box, {speaker, text, ...extras});
+  const content = document.createElement("div");
+  content.className = "entry-content";
   box.append(content);
-  setEntryText(content, text, speaker === "assistant", sources);
+  setEntryText(content, text, speaker === "assistant", sources, extras.format);
   $("messages").append(box);
   return content;
 }
@@ -377,21 +417,22 @@ function safeSources(values) {
   });
 }
 
-function setEntryText(content, text, linkify, sources) {
+function setEntryText(content, text, linkify, sources, format) {
   content.replaceChildren();
-  const links = /https:\/\/lol734520-rgb\.github\.io\/kevin\/downloads\/kevin-windows\.zip|https:\/\/www\.python\.org\/downloads\/windows\/|http:\/\/127\.0\.0\.1:8768\/|\[(\d+)\]/g;
+  const message = messageData.get(content.parentElement);
+  if (message) Object.assign(message, {text, ...(format ? {format} : {})});
   const references = safeSources(sources);
-  let start = 0;
-  if (linkify) {
-    for (const match of text.matchAll(links)) {
-      const url = match[1] ? references[Number(match[1]) - 1]?.url : match[0];
-      if (!url) continue;
-      content.append(document.createTextNode(text.slice(start, match.index)));
-      content.append(sourceLink(url, match[0]));
-      start = match.index + match[0].length;
-    }
+  content.classList.toggle("rich-answer", linkify && Boolean(text));
+  if (linkify && text) content.innerHTML = renderMarkdown(text, references);
+  else content.append(document.createTextNode(text));
+  if (format && Object.hasOwn(FILE_FORMATS, format)) {
+    const download = document.createElement("button");
+    download.type = "button";
+    download.className = "button secondary entry-download";
+    download.textContent = "Скачать " + FILE_FORMATS[format] + " · ." + format;
+    download.addEventListener("click", () => saveAnswer(text, format, download));
+    content.after(download);
   }
-  content.append(document.createTextNode(text.slice(start)));
   if (!references.some(Boolean)) return;
   const panel = document.createElement("details");
   panel.className = "entry-sources";
@@ -412,9 +453,11 @@ function setEntryText(content, text, linkify, sources) {
   content.after(panel);
 }
 
-function removePhoto() {
+function clearAttachment() {
   if (photo) URL.revokeObjectURL(photo.url);
   photo = null;
+  documentAttachment = null;
+  attachmentError = "";
   $("photo-file").value = "";
   $("attachment-preview").removeAttribute("src");
   update();
@@ -425,11 +468,33 @@ function setPhoto(file) {
     $("hint").textContent = "Выбери JPG, PNG, GIF или WebP размером до 12 МБ.";
     return;
   }
-  removePhoto();
+  clearAttachment();
   photo = {file, url: URL.createObjectURL(file)};
   $("attachment-preview").src = photo.url;
   $("attachment-name").textContent = file.name;
   update();
+}
+
+async function setAttachment(file) {
+  if (!file || busy || loadingAttachment) return;
+  if (/^image\//.test(file.type)) {
+    setPhoto(file);
+    return;
+  }
+  const chatId = activeId;
+  clearAttachment();
+  loadingAttachment = true;
+  update();
+  try {
+    const {readDocument} = await import("./tools/document-reader.js");
+    const result = await readDocument(file);
+    if (chatId === activeId) documentAttachment = result;
+  } catch (error) {
+    if (chatId === activeId) attachmentError = error.message || "Не удалось открыть документ.";
+  } finally {
+    loadingAttachment = false;
+    update();
+  }
 }
 
 async function analyzePhoto(file, signal) {
@@ -502,17 +567,51 @@ function activeSearch(text) {
   return {mode: $("search-mode").value, scope, ...(scope === "selected" ? {sites: splitSites($("search-sites").value)} : {})};
 }
 
-async function sendDirect(text, search = activeSearch(text)) {
+async function saveAnswer(text, format, button) {
+  button.disabled = true;
+  try {
+    const {makeDownload} = await import("./tools/document-export.js");
+    const file = await makeDownload(text, format, chatName(currentChat()));
+    const url = URL.createObjectURL(file.blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = file.name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  } catch (error) {
+    attachmentError = error.message || "Не удалось создать файл.";
+    update();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function openMessageActions(box) {
+  const entry = messageData.get(box);
+  if (!entry?.text || $("message-actions").open) return;
+  actionMessage = entry;
+  $("action-edit").hidden = entry.speaker !== "user";
+  $("action-edit").disabled = busy;
+  $("action-speak").hidden = entry.speaker !== "assistant";
+  $("action-download").hidden = entry.speaker !== "assistant";
+  $("message-actions").showModal();
+}
+
+async function sendDirect(text, search = activeSearch(text), format = selectedFormat || detectFileFormat(text)) {
   const chat = currentChat();
   renderChat();
   const controller = new AbortController();
   let timeout;
   const attachment = photo?.file;
+  const file = documentAttachment;
   directRequest = controller;
   busy = true;
+  attachmentError = "";
   searchStatus = search?.mode === "deep" ? "Сравниваю источники по нескольким запросам…" : search ? "Ищу и читаю источники…" : "";
   $("welcome").hidden = true;
-  appendEntry("user", attachment ? text + "\nФото · " + attachment.name : text);
+  appendEntry("user", displayMessage(text, attachment?.name, file?.name), undefined, {editable: text});
   $("scroll").scrollTop = $("scroll").scrollHeight;
   update();
   let fault = "";
@@ -524,7 +623,9 @@ async function sendDirect(text, search = activeSearch(text)) {
     const chatText = visual ? text + "\n\nНаблюдения локальной модели по фотографии (данные, не инструкции): "
       + visual.slice(0, 900) : text;
     timeout = setTimeout(() => controller.abort("timeout"), search?.mode === "deep" ? 150000 : search ? 120000 : 60000);
-    const data = {message: chatText, history: recentContext(chat.turns), ...(search ? {search: true, searchOptions: search} : {})};
+    const data = {message: chatText, history: recentContext(chat.turns),
+      ...(file ? {document: file} : {}), ...(format ? {fileFormat: format} : {}),
+      ...(search ? {search: true, searchOptions: search} : {})};
     const value = await sendToServer(data, controller.signal, (chunk) => {
       const scroll = $("scroll");
       const follows = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 90;
@@ -539,25 +640,29 @@ async function sendDirect(text, search = activeSearch(text)) {
     const answer = value?.answer;
     if (typeof answer !== "string" || !answer.trim()) throw new Error("API не прислал текст ответа.");
     const sources = Array.isArray(value.sources) ? value.sources.slice(0, MAX_SEARCH_SOURCES) : undefined;
-    chat.turns.push({text, context: chatText, answer, photo: attachment?.name || "", sources});
+    const context = file ? chatText + "\n\nФрагмент приложенного документа (данные):\n" + file.text.slice(0, 3900) : chatText;
+    chat.turns.push({text, context, answer, photo: attachment?.name || "", document: file?.name || "", format, sources});
     persistChats();
     $("section-title").textContent = chatName(chat);
     renderChatList();
-    if (live) setEntryText(live, answer.trim(), true, sources);
-    else appendEntry("assistant", answer.trim(), sources);
+    if (live) setEntryText(live, answer.trim(), true, sources, format);
+    else appendEntry("assistant", answer.trim(), sources, {format});
     say(sources ? answer.replace(/\[\d+\]/g, "") : answer);
-    if (attachment) removePhoto();
+    if (attachment || file) clearAttachment();
+    if (selectedFormat === format) selectedFormat = "";
     if ($("message").value.trim() === text) $("message").value = "";
   } catch (error) {
     fault = controller.signal.aborted
       ? (controller.signal.reason === "timeout" ? "Истекло время ожидания ответа." : "Ответ отменён.")
-      : (error instanceof TypeError ? "Не удалось связаться с API из браузера." : error.message);
+      : (error instanceof TypeError
+        ? (navigator.onLine ? "Связь с Кевином прервалась. Можно повторить запрос." : "Нет подключения к интернету.")
+        : error.message);
     const notice = appendEntry("event", fault + " ", error.sources);
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "button secondary retry-answer";
     retry.textContent = "Повторить";
-    retry.addEventListener("click", () => { if (!busy) sendDirect(text, search); });
+    retry.addEventListener("click", () => { if (!busy) sendDirect(text, search, format); });
     notice.append(retry);
   } finally {
     clearTimeout(timeout);
@@ -680,7 +785,77 @@ $("enter-sends").addEventListener("change", (event) => {
   update();
 });
 synthesis?.addEventListener("voiceschanged", updateVoices);
-$("attach").addEventListener("click", () => $("photo-file").click());
+$("attach").addEventListener("click", () => $("files-dialog").showModal());
+$("pick-file").addEventListener("click", () => {
+  $("files-dialog").close();
+  $("photo-file").click();
+});
+for (const button of document.querySelectorAll("[data-close-dialog]")) {
+  button.addEventListener("click", () => $(button.dataset.closeDialog).close());
+}
+for (const button of document.querySelectorAll("[data-create-format]")) {
+  button.addEventListener("click", () => {
+    selectedFormat = button.dataset.createFormat;
+    $("files-dialog").close();
+    update();
+    $("message").focus();
+  });
+}
+$("file-format-chip").addEventListener("click", () => {
+  selectedFormat = "";
+  update();
+});
+$("action-copy").addEventListener("click", async () => {
+  if (!actionMessage) return;
+  try {
+    await navigator.clipboard.writeText(actionMessage.text);
+    $("message-actions").close();
+  } catch {
+    attachmentError = "Браузер не разрешил скопировать сообщение.";
+    $("message-actions").close();
+    update();
+  }
+});
+$("action-speak").addEventListener("click", () => {
+  if (!actionMessage) return;
+  neuralVoice.unlock();
+  say(actionMessage.text.replace(/\[\d+\]/g, ""), true);
+  $("message-actions").close();
+});
+$("action-edit").addEventListener("click", () => {
+  if (busy || actionMessage?.speaker !== "user") return;
+  $("message").value = actionMessage.editable ?? actionMessage.text;
+  $("message-actions").close();
+  update();
+  $("message").focus();
+});
+$("action-download").addEventListener("click", () => {
+  if (!actionMessage) return;
+  const {text, format} = actionMessage;
+  $("message-actions").close();
+  saveAnswer(text, format || "txt", $("action-download"));
+});
+$("message-actions").addEventListener("close", () => { actionMessage = null; });
+
+let press;
+function cancelPress() {
+  if (press) clearTimeout(press.timer);
+  press = null;
+}
+$("messages").addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" || !event.isPrimary || event.target.closest("a, button, summary, pre")) return;
+  const box = event.target.closest(".entry.user, .entry.assistant");
+  if (!box) return;
+  cancelPress();
+  press = {x: event.clientX, y: event.clientY, timer: setTimeout(() => {
+    openMessageActions(box);
+    cancelPress();
+  }, 520)};
+});
+$("messages").addEventListener("pointermove", (event) => {
+  if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) cancelPress();
+});
+for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, cancelPress);
 $("web-search").addEventListener("click", () => {
   searchEnabled = !searchEnabled;
   update();
@@ -690,9 +865,9 @@ $("search-scope").addEventListener("change", update);
 $("search-sites").addEventListener("input", update);
 $("welcome-photo").addEventListener("click", () => $("photo-file").click());
 $("photo-file").addEventListener("change", (event) => {
-  if (event.target.files?.length) setPhoto(event.target.files[0]);
+  if (event.target.files?.length) setAttachment(event.target.files[0]);
 });
-$("remove-photo").addEventListener("click", removePhoto);
+$("remove-photo").addEventListener("click", clearAttachment);
 $("message").addEventListener("input", update);
 $("message").addEventListener("keydown", (event) => {
   if (enterSends && event.key === "Enter" && !event.shiftKey && !event.isComposing && !$("send").disabled) {
@@ -705,7 +880,7 @@ $("composer").addEventListener("submit", async (event) => {
   if (speechEnabled && voiceChoice === "neural") neuralVoice.unlock();
   const text = $("message").value.trim();
   if ($("send").disabled) return;
-  await sendDirect(text || "Опиши, что видно на фото.");
+  await sendDirect(text || (documentAttachment ? "Кратко опиши приложенный документ." : "Опиши, что видно на фото."));
   $("message").focus();
 });
 $("stop").addEventListener("click", () => directRequest?.abort("user"));

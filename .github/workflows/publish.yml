@@ -7,6 +7,9 @@ on:
     paths:
       - docs/**
       - worker/**
+      - scripts/**
+      - package.json
+      - package-lock.json
       - .github/workflows/publish.yml
 
 permissions:
@@ -79,6 +82,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/configure-pages@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build document and Markdown tools
+        run: |
+          npm ci
+          npm run build
       - name: Write public API address
         env:
           WORKER_URL: ${{ vars.KEVIN_WORKER_URL }}

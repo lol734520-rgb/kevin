@@ -63,9 +63,11 @@
                 <label class="sr-only" for="message">Сообщение или задача</label>
                 <div id="attachment" class="attachment" hidden>
                   <img id="attachment-preview" alt="Прикреплённое фото">
+                  <span id="attachment-symbol" aria-hidden="true" hidden>Файл</span>
                   <div><strong id="attachment-name"></strong><small id="attachment-mode">Быстро · в браузере</small></div>
-                  <button class="dismiss" type="button" id="remove-photo" aria-label="Убрать фото">×</button>
+                  <button class="dismiss" type="button" id="remove-photo" aria-label="Убрать вложение">×</button>
                 </div>
+                <button type="button" id="file-format-chip" class="button secondary format-chip" hidden></button>
                 <textarea rows="2" id="message" maxlength="2800" placeholder="Напиши Кевину…"></textarea>
                 <div id="search-options" class="search-options" hidden>
                   <label for="search-mode">Глубина
@@ -88,13 +90,13 @@
               </div>
               <div class="composer-bar">
                 <div class="compose-tools">
-                  <button type="button" class="button secondary icon-action" id="attach" aria-label="Прикрепить фото" title="Прикрепить фото" hidden>
-                    <span class="action-icon image-icon" aria-hidden="true"></span><span class="action-label" aria-hidden="true">Фото</span>
+                  <button type="button" class="button secondary icon-action" id="attach" aria-label="Файлы и фото" title="Файлы и фото" aria-haspopup="dialog" hidden>
+                    <span class="action-icon attach-icon" aria-hidden="true">+</span><span class="action-label" aria-hidden="true">Файлы</span>
                   </button>
                   <button type="button" class="button secondary icon-action" id="web-search" aria-label="Поиск в интернете" title="Поиск в интернете" aria-pressed="false" aria-controls="search-options" hidden>
                     <span class="action-icon search-icon" aria-hidden="true"></span><span class="action-label" aria-hidden="true">Поиск в интернете</span>
                   </button>
-                  <input type="file" id="photo-file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+                  <input type="file" id="photo-file" accept="image/jpeg,image/png,image/webp,image/gif,.pdf,.docx,.pptx" hidden>
                 </div>
                 <div class="submit-group">
                   <button type="button" id="stop" class="button secondary icon-action" aria-label="Остановить" title="Остановить" hidden>
@@ -113,6 +115,34 @@
       </div>
     </main>
   </div>
+  <dialog id="files-dialog" aria-labelledby="files-title">
+    <div class="dialog-top">
+      <h2 id="files-title">Файлы</h2>
+      <button type="button" class="dismiss" data-close-dialog="files-dialog" aria-label="Закрыть">×</button>
+    </div>
+    <button type="button" class="button primary file-attach" id="pick-file">Прикрепить PDF, Word, PowerPoint или фото</button>
+    <p>Кевин читает текст документов. В запрос отправляется извлечённый текст.</p>
+    <h3>Создать файл из ответа</h3>
+    <div class="file-actions">
+      <button type="button" class="button secondary" data-create-format="docx">Word</button>
+      <button type="button" class="button secondary" data-create-format="pptx">PowerPoint</button>
+      <button type="button" class="button secondary" data-create-format="csv">CSV</button>
+      <button type="button" class="button secondary" data-create-format="md">Markdown</button>
+      <button type="button" class="button secondary" data-create-format="txt">TXT</button>
+    </div>
+  </dialog>
+  <dialog id="message-actions" aria-labelledby="message-actions-title">
+    <div class="dialog-top">
+      <h2 id="message-actions-title">Сообщение</h2>
+      <button type="button" class="dismiss" data-close-dialog="message-actions" aria-label="Закрыть">×</button>
+    </div>
+    <div class="file-actions">
+      <button type="button" class="button secondary" id="action-copy">Скопировать</button>
+      <button type="button" class="button secondary" id="action-speak">Озвучить</button>
+      <button type="button" class="button secondary" id="action-edit">Изменить и отправить</button>
+      <button type="button" class="button secondary" id="action-download">Скачать TXT</button>
+    </div>
+  </dialog>
   <dialog id="history-dialog">
     <div class="dialog-top">
       <h2>Чаты</h2>

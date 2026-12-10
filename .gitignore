@@ -10,3 +10,4 @@
 # Local tooling
 .wrangler/
 node_modules/
+docs/tools/
