@@ -141,13 +141,17 @@ main { min-width: 0; min-height: 0; height: 100%; display: grid; grid-template-r
 .file-slide-page { position: absolute; bottom: 3%; right: 6%; color: var(--file-muted); font-size: clamp(.5rem, 1.55cqi, .9rem) }
 .file-slide-body { flex: 1 1 auto; min-height: 0 }
 .file-slide-has-photo .file-slide-body { display: grid; grid-template-columns: minmax(0, 1.06fr) minmax(0, .94fr); gap: 4%; padding-bottom: 1.6% }
-.file-slide-image { display: block; min-width: 0; width: 100%; object-fit: cover; background: var(--file-edge) }
-.file-slide-side-photo { min-height: 0; height: 100%; border-radius: .2em }
-.file-slide-cover-photo { position: absolute; inset: 0 0 0 auto; width: 45.6%; height: 100% }
-.file-slide-cover.file-slide-has-photo .file-slide-cover-content { max-width: 49% }
+.file-slide-image { display: block; min-width: 0; width: 100%; object-fit: contain; background: var(--file-edge) }
+.file-slide-side-photo { min-height: 0; height: 100%; padding: 2%; border-radius: .2em }
+.file-slide-cover.file-slide-has-photo { background: linear-gradient(90deg, var(--file-dark) 0 53%, var(--file-darkCard) 53%) }
+.file-slide-cover-photo { position: absolute; inset: 8% 3.6% 8% auto; width: 41.8%; height: 84%; background: var(--file-darkCard) }
+.file-slide-cover.file-slide-has-photo .file-slide-cover-content { max-width: 50% }
 .file-slide-has-photo .file-slide-items { display: block; list-style: disc; padding-inline-start: 1em }
-.file-slide-card-photo { aspect-ratio: 2.7 / 1; margin-bottom: .35em }
-.file-slide-count-4 .file-slide-card-photo { aspect-ratio: 5 / 1 }
+.file-slide-cards .file-slide-count-1 { grid-template-columns: minmax(0, 1fr) }
+.file-slide-cards .file-slide-items:has(.file-slide-card-with-photo) { height: 100%; grid-auto-rows: minmax(0, 1fr) }
+.file-slide-cards .file-slide-card-with-photo { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: .45em; min-height: 0; overflow: hidden }
+.file-slide-card-photo { height: 100%; min-height: 0; padding: 3%; border-radius: .2em }
+.file-slide-card-with-photo .file-slide-card-caption { font-size: .79em; min-width: 0; line-height: 1.2 }
 .file-photo-credits { padding: .5rem .65rem; color: var(--muted); font-size: .79rem; overflow-wrap: anywhere }
 .file-photo-credits summary { color: var(--mint); cursor: pointer }
 .file-photo-credits ul { margin: .4rem 0 0; padding-inline-start: 1rem }

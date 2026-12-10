@@ -508,7 +508,7 @@ async function openFilePreview(text, format, media) {
   $("file-preview-content").textContent = "Готовлю предпросмотр…";
   dialog.showModal();
   try {
-    const {createPreview} = await import("./tools/document-preview.js?v=16");
+    const {createPreview} = await import("./tools/document-preview.js?v=17");
     if (!dialog.open || previewState !== state) return;
     state.preview = createPreview(text, format, chatName(currentChat()), media);
     $("file-preview-name").textContent = state.preview.title;
@@ -636,7 +636,7 @@ function activeSearch(text) {
 async function saveAnswer(text, format, button, media) {
   button.disabled = true;
   try {
-    const {makeDownload} = await import("./tools/document-export.js?v=16");
+    const {makeDownload} = await import("./tools/document-export.js?v=17");
     const file = await makeDownload(text, format, chatName(currentChat()), media);
     const url = URL.createObjectURL(file.blob);
     const link = document.createElement("a");
@@ -727,7 +727,7 @@ async function sendDirect(text, search = activeSearch(text), format = requestedF
     if (photoMode) {
       live.textContent = "Подбираю фотографии для слайдов…";
       try {
-        const {collectPresentationPhotos} = await import("./tools/document-images.js?v=16");
+        const {collectPresentationPhotos} = await import("./tools/document-images.js?v=17");
         media = await collectPresentationPhotos(answer, chatName(chat), photoMode, controller.signal);
       } catch (error) {
         if (controller.signal.aborted) throw error;

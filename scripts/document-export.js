@@ -77,30 +77,32 @@ async function powerpoint(layout, media) {
   deck.layout = "LAYOUT_WIDE";
   deck.title = title;
   const slides = slideLayout(layout);
-  const assets = await embedPhotos(media, slides.length);
+  const assets = await embedPhotos(media, slides);
   let embedded = 0;
   for (const [index, sheet] of slides.entries()) {
     const slide = deck.addSlide();
     const rectangle = (x, y, w, h, color) => slide.addShape(deck.ShapeType.rect, {x, y, w, h,
       fill: {color}, line: {color, transparency: 100}});
     const label = (text, options) => slide.addText(text, {fontFace: "Calibri", fit: "shrink", margin: 0, ...options});
-    const images = photosOnSlide(media, index).filter(({photo}) => assets.has(photo.url));
+    const images = photosOnSlide(media, index, sheet).filter(({photo}) => assets.has(photo.url));
     const mainPhoto = images.find(({item}) => item === -1)?.photo;
     const itemPhotos = new Map(images.filter(({item}) => item >= 0).map(({item, photo}) => [item, photo]));
     const picture = (photo, x, y, w, h) => {
-      slide.addImage({data: assets.get(photo.url), x, y, w: photo.width / photo.height, h: 1,
-        sizing: {type: "cover", w, h}, altText: photo.title, hyperlink: {url: photo.source, tooltip: "Источник фотографии"}});
+      const scale = Math.min(w / photo.width, h / photo.height);
+      const width = photo.width * scale, height = photo.height * scale;
+      slide.addImage({data: assets.get(photo.url), x: x + (w - width) / 2, y: y + (h - height) / 2,
+        w: width, h: height, altText: photo.title, hyperlink: {url: photo.source, tooltip: "Источник фотографии"}});
       embedded++;
     };
     if (images.length) {
       slide.addNotes(images.map(({photo}) =>
-        [photo.title, photo.author, photo.license, photo.source, photo.licenseUrl, "Кадрировано для слайда"]
+        [photo.title, photo.author, photo.license, photo.source, photo.licenseUrl]
           .filter(Boolean).join(" · ")).join("\n"));
     }
     if (sheet.type === "cover") {
       slide.background = {color: theme.dark};
-      rectangle(9.8, 0, 3.55, 7.5, theme.darkCard);
-      if (mainPhoto) picture(mainPhoto, 7.25, 0, 6.08, 7.5);
+      rectangle(mainPhoto ? 7.05 : 9.8, 0, mainPhoto ? 6.28 : 3.55, 7.5, theme.darkCard);
+      if (mainPhoto) picture(mainPhoto, 7.28, .62, 5.57, 6.26);
       else rectangle(10.65, 1.4, 1.72, .12, theme.lightAccent);
       rectangle(.82, 2.0, .74, .11, theme.lightAccent);
       label(sheet.title, {x: .82, y: 2.22, w: mainPhoto ? 5.95 : 8.8, h: 2.75, fontSize: 45, bold: true, color: "FFFFFF"});
@@ -112,7 +114,10 @@ async function powerpoint(layout, media) {
     label(sheet.title, {x: .9, y: .57, w: 11.4, h: .94, fontSize: 31, bold: true, color: theme.dark});
     rectangle(.68, 6.84, 11.97, .025, theme.edge);
     label(String(index + 1).padStart(2, "0"), {x: 11.95, y: 6.94, w: .65, h: .25, align: "right", fontSize: 12, color: theme.muted});
-    if (mainPhoto) picture(mainPhoto, 7.1, 1.83, 5.45, 4.65);
+    if (mainPhoto) {
+      rectangle(7.1, 1.83, 5.45, 4.65, theme.edge);
+      picture(mainPhoto, 7.22, 1.95, 5.21, 4.41);
+    }
     if (sheet.type === "table") {
       slide.addTable(sheet.rows.map((row, rowIndex) => row.map((text) => ({text, options: {
         fill: {color: rowIndex === 0 ? theme.dark : rowIndex % 2 ? "FFFFFF" : theme.edge},
@@ -120,7 +125,7 @@ async function powerpoint(layout, media) {
       }}))), {x: .75, y: 1.8, w: mainPhoto ? 6.02 : 11.8, h: 4.45, fontFace: "Calibri", fontSize: mainPhoto ? 13 : 16,
         border: {type: "solid", pt: .6, color: theme.edge}, margin: .1, autoPage: false});
     } else if (!mainPhoto && (sheet.type === "cards" || itemPhotos.size)) {
-      const cardWidth = sheet.items.length === 3 ? 3.73 : 5.73;
+      const cardWidth = sheet.items.length === 1 ? 11.8 : sheet.items.length === 3 ? 3.73 : 5.73;
       const columns = sheet.items.length === 3 ? 3 : 2;
       const height = sheet.items.length === 4 ? 1.95 : 3.7;
       for (const [i, item] of sheet.items.entries()) {
@@ -129,12 +134,13 @@ async function powerpoint(layout, media) {
         rectangle(x, y, cardWidth, height, "FFFFFF");
         const photo = itemPhotos.get(i);
         if (photo) {
-          const imageHeight = height > 2 ? 1.6 : .83;
-          picture(photo, x + .12, y + .12, cardWidth - .24, imageHeight);
-          const textY = y + imageHeight + .23;
-          if (item.label) label(item.label, {x: x + .24, y: textY, w: cardWidth - .48, h: .31, fontSize: 17, bold: true, color: theme.dark});
-          label(item.text, {x: x + .24, y: textY + (item.label ? .34 : 0), w: cardWidth - .48,
-            h: height - imageHeight - (item.label ? .7 : .36), fontSize: 15, valign: "top", color: theme.ink});
+          const imageWidth = (cardWidth - .32) * .41;
+          rectangle(x + .12, y + .12, imageWidth, height - .24, theme.edge);
+          picture(photo, x + .17, y + .17, imageWidth - .1, height - .34);
+          const textX = x + imageWidth + .3, textWidth = cardWidth - imageWidth - .49;
+          if (item.label) label(item.label, {x: textX, y: y + .2, w: textWidth, h: .39, fontSize: 17, bold: true, color: theme.dark});
+          label(item.text, {x: textX, y: y + (item.label ? .65 : .26), w: textWidth,
+            h: height - (item.label ? .8 : .46), fontSize: 15, valign: "top", color: theme.ink});
           continue;
         }
         rectangle(x + .24, y + .25, .48, .055, theme.accent);

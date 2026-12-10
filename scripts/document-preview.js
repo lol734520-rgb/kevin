@@ -77,9 +77,14 @@ function previewSlide(sheet, theme, index, images) {
     for (const [i, item] of sheet.items.entries()) {
       const block = node("li");
       const photo = itemPhotos.get(i);
-      if (photo) block.append(previewPhoto(photo, "file-slide-card-photo"));
-      if (item.label) block.append(node("strong", "", item.label));
-      if (item.text) block.append(node("p", "", item.text));
+      const caption = node("div", "file-slide-card-caption");
+      if (photo) {
+        block.classList.add("file-slide-card-with-photo");
+        block.append(previewPhoto(photo, "file-slide-card-photo"));
+      }
+      if (item.label) caption.append(node("strong", "", item.label));
+      if (item.text) caption.append(node("p", "", item.text));
+      block.append(caption);
       group.append(block);
     }
     content = group;
@@ -96,7 +101,7 @@ export function createPreview(text, format, fallback, media) {
   if (format === "pptx") {
     const slides = slideLayout(layout);
     return {title: layout.title, count: slides.length, render(index) {
-      return previewSlide(slides[index], layout.theme, index, photosOnSlide(media, index));
+      return previewSlide(slides[index], layout.theme, index, photosOnSlide(media, index, slides[index]));
     }};
   }
   return {title: layout.title, count: 1, render() {
