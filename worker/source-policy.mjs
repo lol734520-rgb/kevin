@@ -1,6 +1,13 @@
 import {inlineSites, MAX_SEARCH_SITES, normalizeSite, withoutInlineSites} from "../docs/search-options.mjs";
 
 const OFFICIAL = [
+  {pattern: /^(?=[\s\S]*(?:игр[а-я]*|\bgame\b|\bmotive\b))(?=[\s\S]*(?:железн[а-я]+\s+человек|iron\s+man))/iu,
+    name: "Marvel Iron Man", domains: ["ea.com", "marvel.com"],
+    article: /marvel(?:['’]s)?\s+iron man(?!\s+vr)|(?:motive|electronic arts)[\s\S]{0,500}\biron man|\biron man[\s\S]{0,500}(?:motive|electronic arts)/iu,
+    releasePages: [
+      {url: "https://www.ea.com/games/marvel/iron-man", title: "Marvel’s Iron Man — EA"},
+      {url: "https://www.ea.com/games/coming-soon?isLocalized=true", title: "Marvel’s Iron Man — список будущих игр EA"},
+    ]},
   {pattern: /\bfable\b|ф[эе]йб[лль]/iu, domains: ["xbox.com", "fablethegame.com", "playground-games.com"],
     name: "Fable", aliases: /(?<!\p{L})ф[эе]йбл[а-я]*(?!\p{L})/giu,
     releasePages: [

@@ -11,7 +11,9 @@ const RELEASE_DATE_STATEMENT = /\b(?:available|launch(?:es|ing)?|releas(?:es|ed|
 
 function normalizeNames(text) {
   return text.replace(/(?<![\p{L}\p{N}])ют(?:уб|ьюб|юб)(?:а|у|ом|е)?(?![\p{L}\p{N}])/giu, "YouTube")
-    .replace(/(?<!\p{L})инфинити[ -]+токен[а-я]*(?!\p{L})/giu, "Infinity Token");
+    .replace(/(?<!\p{L})инфинити[ -]+токен[а-я]*(?!\p{L})/giu, "Infinity Token")
+    .replace(/(?<!\p{L})железн[а-я]+\s+человек[а-я]*(?!\p{L})/giu, "Iron Man")
+    .replace(/(?<!\p{L})марвел(?!\p{L})/giu, "Marvel");
 }
 
 export function publicUrl(value) {
@@ -89,9 +91,9 @@ function siteName(url) {
   return url.hostname.replace(/^(?:www|m)\./, "");
 }
 
-async function discover(query) {
+async function discover(query, language) {
   const url = new URL("https://www.bing.com/search");
-  const russian = /[а-яё]/i.test(query);
+  const russian = language === "ru";
   url.search = new URLSearchParams({q: query, format: "rss", setlang: russian ? "ru" : "en", cc: russian ? "RU" : "US"});
   const rss = await fetchText(url, {headers: {Accept: "application/rss+xml"}, limit: 196608, timeout: 8500});
   const candidates = new Map();
@@ -194,7 +196,8 @@ function relevantText(content, query) {
   }
   const selected = new Set(ranked.slice(0, 4).map(({index}) => index));
   for (const {index} of ranked.slice(0, 3)) {
-    if (blocks[index + 1]?.length > 100) selected.add(index + 1);
+    if (blocks[index + 1]?.length > 25) selected.add(index + 1);
+    if (queryTerms.has("release-date") && /\b20\d{2}\b/.test(blocks[index - 1] || "")) selected.add(index - 1);
   }
   return [...selected].sort((a, b) => a - b)
     .map((index) => blocks[index]).join("\n\n[… фрагмент страницы …]\n\n");
@@ -231,7 +234,7 @@ async function readPage(candidate, query) {
       Accept: "application/json",
       "X-Timeout": "10",
       "X-Engine": "direct",
-      "X-Remove-Selector": "header, footer, nav, script",
+      ...(candidate.primary ? {} : {"X-Remove-Selector": "header, footer, nav, script"}),
     },
     limit: 1_500_000,
     timeout: 12500,
@@ -296,8 +299,8 @@ async function readHtml(candidate, query) {
   return {title, url: candidate.url.href, ...(date ? {date} : {}), text: relevantText(content, query)};
 }
 
-export async function researchWeb(message, tavilyKey, options) {
-  return readSearch(searchPlan(message, options), tavilyKey);
+export async function researchWeb(message, tavilyKey, options, translate) {
+  return readSearch(searchPlan(message, options), tavilyKey, translate);
 }
 
 const WEB_LINK = /https?:\/\/[^\s<>"`]+/gi;
@@ -369,7 +372,7 @@ async function officialIndex(profile, keywords) {
   return [...entries.values()];
 }
 
-export async function readSearch(plan, tavilyKey) {
+export async function readSearch(plan, tavilyKey, translate) {
   if (plan.error) return [];
   const links = [...plan.text.matchAll(WEB_LINK)];
   const given = new Map();
@@ -385,45 +388,78 @@ export async function readSearch(plan, tavilyKey) {
   const maxSources = deep ? MAX_SEARCH_SOURCES : 3;
   if (links.length && !given.size) return [];
   if (!given.size && !essential.length) return [];
+  const originalLanguage = /[а-яё]/i.test(typed) ? "ru" : "en";
+  const otherLanguage = originalLanguage === "ru" ? "en" : "ru";
+  const englishFocus = [plan.profile?.name, ...essential.map((word) => word === "release-date" ? "release date" : word)]
+    .filter(Boolean).join(" ");
+  const translated = !given.size && translate ? await translate(query, otherLanguage).catch(() => "") : "";
+  const alternate = extractQuery({...plan, text: translated || (otherLanguage === "en" && plan.profile ? englishFocus : query)}, false);
+  const queries = [{language: originalLanguage, keywords}, {language: otherLanguage, keywords: alternate}];
+  const evidenceContext = translated || alternate.query !== query ? context + "\n" + alternate.context : context;
   let candidates = [...given.values()].slice(0, maxCandidates);
   const pages = new Map();
-  function collect(page) {
+  function collect(page, primary = false) {
     const url = publicUrl(page.url);
     if (!url || !inScope(url) || pages.has(url.href)) return;
+    const material = page.title + "\n" + page.text;
+    if (!given.size && plan.profile?.article && !plan.profile.article.test(material)) return;
     const official = withinSites(url.hostname, plan.official);
     const enriched = {...page, url: url.href, ...(official ? {official: true} : {})};
-    const score = relevance(enriched, keywords, given.size > 0);
-    if (score >= 0) pages.set(url.href, {page: enriched, score: score + (official ? 7 : 0)});
+    const originalScore = relevance(enriched, keywords, given.size > 0);
+    if (keywords.named.length && originalScore < 0) return;
+    const pageWords = terms(material);
+    const matched = [...keywords.product].filter((word) => pageWords.has(word)).length;
+    const primaryScore = primary && official && matched >= Math.min(2, keywords.product.size) ? 5 : -1;
+    const score = Math.max(primaryScore, originalScore, relevance(enriched, alternate, given.size > 0));
+    if (score >= 0) pages.set(url.href, {page: enriched, score: score + (official ? 7 : 0) + (primary ? 2 : 0)});
   }
   if (!given.size) {
-    const russian = /[а-яё]/i.test(typed);
-    const scoped = plan.domains.length ? plan.domains : plan.official.slice(0, deep ? 2 : 1);
-    const subjectQuery = [plan.profile?.name, ...essential.map((word) => word === "release-date" ? "release date" : word)].filter(Boolean).join(" ");
-    const variants = new Set();
-    if (!plan.domains.length) {
-      variants.add(query);
-      if (deep && subjectQuery !== query) variants.add(subjectQuery);
+    const variants = new Map();
+    const addVariant = (search, language, domains = []) => {
+      const filters = domains.map((domain) => "site:" + domain);
+      const suffix = filters.length > 1 ? " (" + filters.join(" OR ") + ")" : filters.length ? " " + filters[0] : "";
+      const q = search + suffix;
+      variants.set(language + ":" + q, () => discover(q, language));
+    };
+    for (const {language, keywords: wording} of queries) addVariant(wording.query, language, plan.domains);
+    if (plan.official.length && !plan.domains.length) {
+      const english = queries.find(({language}) => language === "en").keywords.query;
+      addVariant(english, "en", plan.official);
     }
-    for (const host of scoped) variants.add(subjectQuery + " site:" + host);
-    if (deep && plan.domains.length && scoped[0] && subjectQuery !== query) variants.add(query + " site:" + scoped[0]);
+    if (deep) {
+      for (const {language, keywords: wording} of queries) {
+        const focus = language === "en" ? englishFocus
+          : wording.topic === wording.query ? wording.essential.join(" ") : wording.topic;
+        if (focus && focus !== wording.query) addVariant(focus, language, plan.domains);
+      }
+    }
     const requestLimit = tavilyKey ? 5 : 6;
-    const attempts = [...variants].slice(0, requestLimit - 1).map(discover);
-    const wikiHost = russian ? "ru.wikipedia.org" : "en.wikipedia.org";
-    if (attempts.length < requestLimit && (!plan.domains.length || withinSites(wikiHost, plan.domains))) {
-      attempts.push(encyclopedia(topic, russian));
+    const jobs = [...variants.values()];
+    const wikiJobs = queries.flatMap(({language, keywords: wording}) => {
+      const wikiHost = language + ".wikipedia.org";
+      if (plan.domains.length && !withinSites(wikiHost, plan.domains)) return [];
+      return [() => encyclopedia(wording.topic, language === "ru")];
+    });
+    const ordered = [...jobs.slice(0, 3), ...wikiJobs, ...jobs.slice(3)];
+    if (plan.profile?.index && inScope(new URL(plan.profile.index))) {
+      ordered.splice(3, 0, () => officialIndex(plan.profile, keywords));
     }
-    if (attempts.length < requestLimit && plan.profile?.index && inScope(new URL(plan.profile.index))) {
-      attempts.push(officialIndex(plan.profile, keywords));
-    }
-    const provider = tavilyKey ? tavily(query, tavilyKey, plan) : Promise.resolve([]);
-    const [results, extra] = await Promise.all([Promise.allSettled(attempts), provider.catch(() => [])]);
+    const providerQuery = queries.find(({language}) => language === "en").keywords.query;
+    const provider = tavilyKey ? tavily(providerQuery, tavilyKey, plan) : Promise.resolve([]);
+    const [results, extra] = await Promise.all([
+      Promise.allSettled(ordered.slice(0, requestLimit).map((lookup) => lookup())),
+      provider.catch(() => []),
+    ]);
     for (const page of extra) collect(page);
     const words = terms(topic);
     const years = [...words].filter((word) => /^\d{2,4}$/.test(word));
     const score = ({title}) => {
       const normalizedTitle = normalizeNames(title).toLowerCase().trim();
-      const overlap = [...terms(title)].filter((word) => words.has(word)).length;
-      return overlap * 2 + (normalizedTitle === topic.toLowerCase() ? 4 : 0);
+      return Math.max(...queries.map(({keywords: wording}) => {
+        const wanted = terms(wording.topic);
+        const overlap = [...terms(title)].filter((word) => wanted.has(word)).length;
+        return overlap * 2 + (normalizedTitle === wording.topic.toLowerCase() ? 4 : 0);
+      }));
     };
     const found = results.flatMap((result) => result.value || []).filter(({title, url}) => {
       const year = title.match(/\((\d{2,4})\)/)?.[1];
@@ -449,10 +485,11 @@ export async function readSearch(plan, tavilyKey) {
     candidates = chooseCandidates(found.sort((a, b) => priority(b) - priority(a)), maxCandidates);
   }
   for (let offset = 0; offset < candidates.length; offset += 5) {
-    const results = await Promise.allSettled(candidates.slice(offset, offset + 5).map((candidate) => readPage(candidate, context)));
-    for (const result of results) {
-      if (result.status === "fulfilled" && result.value) collect(result.value);
-    }
+    const batch = candidates.slice(offset, offset + 5);
+    const results = await Promise.allSettled(batch.map((candidate) => readPage(candidate, evidenceContext)));
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled" && result.value) collect(result.value, batch[index].primary);
+    });
   }
   return [...pages.values()].sort((a, b) => b.score - a.score).slice(0, maxSources).map(({page}) => page);
 }
