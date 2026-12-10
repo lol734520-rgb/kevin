@@ -1,20 +1,26 @@
-const CACHE = "kevin-shell-v13";
+const CACHE = "kevin-shell-v14";
 const root = new URL("./", self.location.href);
 const shell = [
-  "./", "style.css", "app.js", "file-formats.mjs", "search-intent.mjs", "search-options.mjs", "voice-player.js", "config.js", "manifest.webmanifest",
+  "./", "style.css?v=14", "app.js?v=14", "file-formats.mjs", "search-intent.mjs", "search-options.mjs", "voice-player.js", "config.js", "manifest.webmanifest",
   "tools/markdown.js",
   "icons/kevin-192.png", "icons/kevin-512.png",
 ].map((path) => new URL(path, root).href);
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(shell)));
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll(shell.map((url) => new Request(url, {cache: "reload"})));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(caches.keys().then((keys) => Promise.all(
-    keys.filter((key) => key.startsWith("kevin-shell-") && key !== CACHE)
-      .map((key) => caches.delete(key)),
-  )));
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((key) => key.startsWith("kevin-shell-") && key !== CACHE)
+      .map((key) => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener("fetch", (event) => {
@@ -24,7 +30,8 @@ self.addEventListener("fetch", (event) => {
   if (!shell.includes(key)) return;
   event.respondWith((async () => {
     try {
-      const response = await fetch(request);
+      const target = request.mode === "navigate" ? request.url : request;
+      const response = await fetch(target, {cache: "no-cache"});
       if (response.ok) {
         const cache = await caches.open(CACHE);
         await cache.put(key, response.clone());

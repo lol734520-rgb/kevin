@@ -231,7 +231,7 @@ dialog { max-height: calc(100dvh - 2rem); overflow-y: auto }
 #section-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .top-actions { flex-shrink: 0 }
 .beta { color: var(--mint); font-size: .75rem; margin-inline-start: .22rem; border: 1px solid #3b605f; border-radius: .35rem; padding: .1rem .35rem }
-.compact-layout .shell { display: block; min-height: 0 }
+.compact-layout .shell { position: fixed; inset: 0 0 auto; display: block; min-height: 0; height: var(--chat-height, 100dvh); overflow: clip }
 .compact-layout .rail, .compact-layout #section-title { display: none }
 .compact-layout main { grid-template-rows: auto minmax(0, 1fr) }
 .compact-layout .topbar { min-height: 56px; padding: max(.32rem, env(safe-area-inset-top)) max(.62rem, env(safe-area-inset-right)) .32rem max(.62rem, env(safe-area-inset-left)); gap: .42rem; background: var(--rail) }

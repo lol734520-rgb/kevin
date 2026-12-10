@@ -911,14 +911,40 @@ for (const suggestion of document.querySelectorAll("[data-prompt]")) {
 
 updateSettings();
 document.body.classList.toggle("android", android);
+const viewport = window.visualViewport;
+
+function resetPageScroll() {
+  if (!android || (viewport && viewport.scale !== 1)) return;
+  const root = document.scrollingElement;
+  if (root && (root.scrollTop || root.scrollLeft)) window.scrollTo(0, 0);
+}
+
+function updateViewportHeight() {
+  const compact = document.body.classList.contains("compact-layout");
+  if (compact && viewport?.scale === 1 && viewport.height > 0) {
+    document.body.style.setProperty("--chat-height", Math.floor(viewport.height) + "px");
+  } else {
+    document.body.style.removeProperty("--chat-height");
+  }
+  resetPageScroll();
+}
+
 function updateLayout() {
   document.body.classList.toggle("compact-layout", android || compactViewport.matches);
+  updateViewportHeight();
 }
 updateLayout();
 compactViewport.addEventListener("change", updateLayout);
+viewport?.addEventListener("resize", updateViewportHeight, {passive: true});
+window.addEventListener("resize", updateViewportHeight, {passive: true});
+window.addEventListener("pageshow", updateViewportHeight);
+if (android) {
+  history.scrollRestoration = "manual";
+  window.addEventListener("scroll", resetPageScroll, {passive: true});
+}
 if (activeId) renderChat();
 else newChat();
 update();
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("sw.js").catch(() => {});
+  navigator.serviceWorker.register("sw.js", {updateViaCache: "none"}).catch(() => {});
 }
