@@ -8,10 +8,10 @@
   <title>Кевин — рабочее пространство</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/kevin-192.png">
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
   <script src="config.js" defer></script>
   <script src="voice-player.js" defer></script>
-  <script type="module" src="app.js?v=14"></script>
+  <script type="module" src="app.js?v=15"></script>
 </head>
 <body>
   <a class="skip" href="#message">К сообщению</a>
@@ -147,6 +147,24 @@
       <button type="button" id="action-speak"><span class="menu-icon sound-icon" aria-hidden="true">♪</span>Озвучить</button>
       <button type="button" id="action-edit"><span class="menu-icon edit-icon" aria-hidden="true"></span>Изменить и отправить</button>
       <button type="button" id="action-download"><span class="menu-icon download-icon" aria-hidden="true">↓</span><span id="action-download-label">Скачать TXT</span></button>
+    </div>
+  </dialog>
+  <dialog id="file-preview-dialog" class="file-preview-dialog" aria-labelledby="file-preview-title">
+    <div class="dialog-top">
+      <div class="file-preview-heading">
+        <h2 id="file-preview-title">Предпросмотр файла</h2>
+        <p id="file-preview-name"></p>
+      </div>
+      <button type="button" class="dismiss" data-close-dialog="file-preview-dialog" aria-label="Закрыть предпросмотр">×</button>
+    </div>
+    <div id="file-preview-content" class="file-preview-content" aria-live="polite"></div>
+    <div class="file-preview-footer">
+      <div id="file-preview-pages" class="file-preview-pages" hidden>
+        <button type="button" class="button secondary" id="file-preview-previous" aria-label="Предыдущий слайд">‹</button>
+        <span id="file-preview-position" aria-live="polite"></span>
+        <button type="button" class="button secondary" id="file-preview-next" aria-label="Следующий слайд">›</button>
+      </div>
+      <button type="button" class="button primary" id="file-preview-download">Скачать</button>
     </div>
   </dialog>
   <dialog id="history-dialog">

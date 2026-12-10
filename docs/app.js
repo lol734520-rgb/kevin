@@ -23,6 +23,7 @@ let attachmentError = "";
 let loadingAttachment = false;
 let selectedFormat = "";
 let actionMessage = null;
+let previewState = null;
 const messageData = new WeakMap();
 let visionWorker = null;
 let visionWorkerMode = null;
@@ -422,17 +423,11 @@ function setEntryText(content, text, linkify, sources, format) {
   const message = messageData.get(content.parentElement);
   if (message) Object.assign(message, {text, ...(format ? {format} : {})});
   const references = safeSources(sources);
-  content.classList.toggle("rich-answer", linkify && Boolean(text));
-  if (linkify && text) content.innerHTML = renderMarkdown(text, references);
+  const isFile = Object.hasOwn(FILE_FORMATS, format);
+  content.classList.toggle("rich-answer", !isFile && linkify && Boolean(text));
+  if (isFile) content.append(buildFileCard(text, format));
+  else if (linkify && text) content.innerHTML = renderMarkdown(text, references);
   else content.append(document.createTextNode(text));
-  if (format && Object.hasOwn(FILE_FORMATS, format)) {
-    const download = document.createElement("button");
-    download.type = "button";
-    download.className = "button secondary entry-download";
-    download.textContent = "Скачать " + FILE_FORMATS[format] + " · ." + format;
-    download.addEventListener("click", () => saveAnswer(text, format, download));
-    content.after(download);
-  }
   if (!references.some(Boolean)) return;
   const panel = document.createElement("details");
   panel.className = "entry-sources";
@@ -451,6 +446,69 @@ function setEntryText(content, text, linkify, sources, format) {
   });
   panel.append(heading, list);
   content.after(panel);
+}
+
+function buildFileCard(text, format) {
+  const card = document.createElement("div");
+  card.className = "chat-file-card";
+  const label = document.createElement("p");
+  label.className = "chat-file-label";
+  label.textContent = format === "pptx" ? "Презентация готова." : format === "docx" ? "Документ готов." : "Файл готов.";
+  const buttons = document.createElement("div");
+  buttons.className = "chat-file-actions";
+  if (format === "docx" || format === "pptx") {
+    const preview = document.createElement("button");
+    preview.type = "button";
+    preview.className = "button secondary entry-preview";
+    preview.textContent = "Предпросмотр";
+    preview.addEventListener("click", () => openFilePreview(text, format));
+    buttons.append(preview);
+  }
+  const download = document.createElement("button");
+  download.type = "button";
+  download.className = "button primary entry-download";
+  download.textContent = "Скачать ." + format;
+  download.addEventListener("click", () => saveAnswer(text, format, download));
+  buttons.append(download);
+  card.append(label, buttons);
+  return card;
+}
+
+function showPreviewPage() {
+  const {preview, index} = previewState;
+  $("file-preview-content").replaceChildren(preview.render(index));
+  $("file-preview-content").scrollTop = 0;
+  $("file-preview-position").textContent = (index + 1) + " / " + preview.count;
+  $("file-preview-previous").disabled = index <= 0;
+  $("file-preview-next").disabled = index >= preview.count - 1;
+}
+
+function changePreviewPage(step) {
+  if (!previewState?.preview) return;
+  previewState.index = Math.min(previewState.preview.count - 1, Math.max(0, previewState.index + step));
+  showPreviewPage();
+}
+
+async function openFilePreview(text, format) {
+  const dialog = $("file-preview-dialog");
+  const state = {text, format, index: 0};
+  previewState = state;
+  $("file-preview-title").textContent = format === "pptx" ? "Предпросмотр PowerPoint" : "Предпросмотр Word";
+  $("file-preview-name").textContent = "";
+  $("file-preview-pages").hidden = true;
+  $("file-preview-download").textContent = "Скачать ." + format;
+  $("file-preview-content").textContent = "Готовлю предпросмотр…";
+  dialog.showModal();
+  try {
+    const {createPreview} = await import("./tools/document-preview.js?v=15");
+    if (!dialog.open || previewState !== state) return;
+    state.preview = createPreview(text, format, chatName(currentChat()));
+    $("file-preview-name").textContent = state.preview.title;
+    $("file-preview-pages").hidden = format !== "pptx";
+    showPreviewPage();
+  } catch {
+    if (dialog.open && previewState === state) $("file-preview-content").textContent = "Не удалось открыть предпросмотр. Файл можно скачать.";
+  }
 }
 
 function clearAttachment() {
@@ -570,7 +628,7 @@ function activeSearch(text) {
 async function saveAnswer(text, format, button) {
   button.disabled = true;
   try {
-    const {makeDownload} = await import("./tools/document-export.js");
+    const {makeDownload} = await import("./tools/document-export.js?v=15");
     const file = await makeDownload(text, format, chatName(currentChat()));
     const url = URL.createObjectURL(file.blob);
     const link = document.createElement("a");
@@ -590,7 +648,7 @@ async function saveAnswer(text, format, button) {
 
 function openMessageActions(box) {
   const entry = messageData.get(box);
-  if (!entry?.text || $("message-actions").open) return;
+  if (!entry?.text || box.classList.contains("file-progress") || $("message-actions").open) return;
   actionMessage = entry;
   $("message-preview").textContent = (box.querySelector(".entry-content").innerText || entry.text).trim().slice(0, 240);
   $("action-edit").hidden = entry.speaker !== "user";
@@ -614,10 +672,12 @@ async function sendDirect(text, search = activeSearch(text), format = selectedFo
   searchStatus = search?.mode === "deep" ? "Сравниваю источники по нескольким запросам…" : search ? "Ищу и читаю источники…" : "";
   $("welcome").hidden = true;
   appendEntry("user", displayMessage(text, attachment?.name, file?.name), undefined, {editable: text});
+  const waiting = format === "pptx" ? "Сейчас подготовлю презентацию…" : format === "docx" ? "Сейчас подготовлю документ…" : "Сейчас подготовлю файл…";
+  let live = format ? appendEntry("assistant", waiting) : undefined;
+  if (live) live.parentElement.classList.add("file-progress");
   $("scroll").scrollTop = $("scroll").scrollHeight;
   update();
   let fault = "";
-  let live;
   try {
     const visual = attachment ? await analyzePhoto(attachment, controller.signal) : "";
     visionStatus = "";
@@ -629,6 +689,7 @@ async function sendDirect(text, search = activeSearch(text), format = selectedFo
       ...(file ? {document: file} : {}), ...(format ? {fileFormat: format} : {}),
       ...(search ? {search: true, searchOptions: search} : {})};
     const value = await sendToServer(data, controller.signal, (chunk) => {
+      if (format) return;
       const scroll = $("scroll");
       const follows = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 90;
       if (!live) {
@@ -647,13 +708,17 @@ async function sendDirect(text, search = activeSearch(text), format = selectedFo
     persistChats();
     $("section-title").textContent = chatName(chat);
     renderChatList();
-    if (live) setEntryText(live, answer.trim(), true, sources, format);
+    if (live) {
+      live.parentElement.classList.remove("file-progress");
+      setEntryText(live, answer.trim(), true, sources, format);
+    }
     else appendEntry("assistant", answer.trim(), sources, {format});
-    say(sources ? answer.replace(/\[\d+\]/g, "") : answer);
+    say(format ? "Готово. Файл можно скачать." : sources ? answer.replace(/\[\d+\]/g, "") : answer);
     if (attachment || file) clearAttachment();
     if (selectedFormat === format) selectedFormat = "";
     if ($("message").value.trim() === text) $("message").value = "";
   } catch (error) {
+    if (format) live?.parentElement.remove();
     fault = controller.signal.aborted
       ? (controller.signal.reason === "timeout" ? "Истекло время ожидания ответа." : "Ответ отменён.")
       : (error instanceof TypeError
@@ -795,6 +860,24 @@ $("pick-file").addEventListener("click", () => {
 for (const button of document.querySelectorAll("[data-close-dialog]")) {
   button.addEventListener("click", () => $(button.dataset.closeDialog).close());
 }
+$("file-preview-previous").addEventListener("click", () => changePreviewPage(-1));
+$("file-preview-next").addEventListener("click", () => changePreviewPage(1));
+$("file-preview-download").addEventListener("click", (event) => {
+  if (previewState) saveAnswer(previewState.text, previewState.format, event.currentTarget);
+});
+$("file-preview-dialog").addEventListener("keydown", (event) => {
+  if (previewState?.format !== "pptx") return;
+  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    event.preventDefault();
+    changePreviewPage(event.key === "ArrowLeft" ? -1 : 1);
+  }
+});
+$("file-preview-dialog").addEventListener("close", () => {
+  if (!$("file-preview-dialog").open) {
+    previewState = null;
+    $("file-preview-content").replaceChildren();
+  }
+});
 for (const button of document.querySelectorAll("[data-create-format]")) {
   button.addEventListener("click", () => {
     selectedFormat = button.dataset.createFormat;
