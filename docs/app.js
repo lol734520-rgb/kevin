@@ -508,7 +508,7 @@ async function openFilePreview(text, format, media) {
   $("file-preview-content").textContent = "Готовлю предпросмотр…";
   dialog.showModal();
   try {
-    const {createPreview} = await import("./tools/document-preview.js?v=18");
+    const {createPreview} = await import("./tools/document-preview.js?v=19");
     if (!dialog.open || previewState !== state) return;
     state.preview = createPreview(text, format, chatName(currentChat()), media);
     $("file-preview-name").textContent = state.preview.title;
@@ -636,7 +636,7 @@ function activeSearch(text) {
 async function saveAnswer(text, format, button, media) {
   button.disabled = true;
   try {
-    const {makeDownload} = await import("./tools/document-export.js?v=18");
+    const {makeDownload} = await import("./tools/document-export.js?v=19");
     const file = await makeDownload(text, format, chatName(currentChat()), media);
     const url = URL.createObjectURL(file.blob);
     const link = document.createElement("a");
@@ -729,7 +729,7 @@ async function sendDirect(text, search = activeSearch(text), format = requestedF
       const slideLimit = count >= 2 && count <= 20 ? count : undefined;
       live.textContent = "Подбираю фотографии для слайдов…";
       try {
-        const {collectPresentationPhotos} = await import("./tools/document-images.js?v=18");
+        const {collectPresentationPhotos} = await import("./tools/document-images.js?v=19");
         media = await collectPresentationPhotos(answer, chatName(chat), photoMode, controller.signal, slideLimit);
       } catch (error) {
         if (controller.signal.aborted) throw error;

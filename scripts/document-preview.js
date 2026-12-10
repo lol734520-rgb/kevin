@@ -14,12 +14,14 @@ function themed(element, theme) {
 }
 
 function previewPhoto(photo, className = "") {
+  const panel = node("div", "file-slide-photo-frame");
   const image = node("img", "file-slide-image " + className);
   image.src = photo.url;
   image.alt = photo.title || "Фото для слайда";
   image.referrerPolicy = "no-referrer";
   image.decoding = "async";
-  return image;
+  panel.append(image);
+  return panel;
 }
 
 function photoCredits(frame, images) {
@@ -43,16 +45,21 @@ function photoCredits(frame, images) {
 }
 
 function previewSlide(sheet, theme, index, images) {
-  const frame = themed(node("article", "file-slide file-slide-" + sheet.type), theme);
+  const frame = themed(node("article", "file-slide"), theme);
   const mainPhoto = images.find(({item}) => item === -1)?.photo;
   const itemPhotos = new Map(images.filter(({item}) => item >= 0).map(({item, photo}) => [item, photo]));
   if (mainPhoto) frame.classList.add("file-slide-has-photo");
   if (sheet.type === "cover") {
+    frame.classList.add("file-slide-cover");
     const cover = node("div", "file-slide-cover-content");
     cover.append(node("h3", "", sheet.title));
     if (sheet.subtitle) cover.append(node("p", "", sheet.subtitle));
     frame.append(cover);
-    if (mainPhoto) frame.append(previewPhoto(mainPhoto, "file-slide-cover-photo"));
+    if (mainPhoto) {
+      const photo = previewPhoto(mainPhoto, "file-slide-cover-photo");
+      photo.classList.add("file-slide-cover-frame");
+      frame.append(photo);
+    }
     return photoCredits(frame, images);
   }
   frame.append(node("h3", "", sheet.title));
@@ -89,7 +96,9 @@ function previewSlide(sheet, theme, index, images) {
     }
     content = group;
   }
-  body.append(content);
+  const text = node("div", "file-slide-text");
+  text.append(content);
+  body.append(text);
   if (mainPhoto) body.append(previewPhoto(mainPhoto, "file-slide-side-photo"));
   frame.append(body);
   frame.append(node("span", "file-slide-page", String(index + 1).padStart(2, "0")));

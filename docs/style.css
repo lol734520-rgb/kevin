@@ -122,11 +122,12 @@ main { min-width: 0; min-height: 0; height: 100%; display: grid; grid-template-r
 .file-paper :is(td,th), .file-slide-table :is(td,th) { padding: .45em; border: 1px solid var(--file-edge); text-align: start; overflow-wrap: anywhere }
 .file-paper th, .file-slide-table th { background: var(--file-dark); color: #fff }
 .file-paper tr:nth-child(even) td, .file-slide-table tr:nth-child(even) td { background: var(--file-edge) }
-.file-slide { width: 100%; min-height: auto; aspect-ratio: 16 / 9; container-type: inline-size; position: relative; display: flex;
-  flex-direction: column; overflow: hidden; color: var(--file-ink); background: var(--file-paper); padding: 5.2% 5.8% 6%; overflow-wrap: anywhere }
+.file-slide { width: 100%; min-height: 0; aspect-ratio: 16 / 9; container-type: size; position: relative; display: grid;
+  grid-template-rows: auto minmax(0, 1fr); overflow: hidden; color: var(--file-ink); background: var(--file-paper);
+  padding: 5.2% 5.8% 6%; overflow-wrap: anywhere }
 .file-slide > h3 { color: var(--file-dark); border-inline-start: .22em solid var(--file-accent); padding-inline-start: .4em;
   margin: 0 0 3%; font-size: clamp(.85rem, 3.5cqi, 2.35rem); line-height: 1.12 }
-.file-slide-cover { color: #fff; background: linear-gradient(90deg, var(--file-dark) 0 73%, var(--file-darkCard) 73%) }
+.file-slide-cover { display: flex; flex-direction: column; color: #fff; background: linear-gradient(90deg, var(--file-dark) 0 73%, var(--file-darkCard) 73%) }
 .file-slide-cover-content { margin: auto 0; max-width: 70% }
 .file-slide-cover-content::before { content: ""; display: block; width: 13%; height: .3em; background: var(--file-lightAccent); margin-bottom: 5% }
 .file-slide-cover h3 { margin: 0; line-height: 1.08; font-size: clamp(1.12rem, 5.7cqi, 3.8rem) }
@@ -139,19 +140,19 @@ main { min-width: 0; min-height: 0; height: 100%; display: grid; grid-template-r
 .file-slide-cards li { margin: 0; padding: .42em .65em; border-top: 2px solid var(--file-accent); background: #fff }
 .file-slide-table { font-size: clamp(.5rem, 2.05cqi, 1.02rem) }
 .file-slide-page { position: absolute; bottom: 3%; right: 6%; color: var(--file-muted); font-size: clamp(.5rem, 1.55cqi, .9rem) }
-.file-slide-body { flex: 1 1 auto; min-height: 0 }
-.file-slide-has-photo .file-slide-body { display: grid; grid-template-columns: minmax(0, 1.06fr) minmax(0, .94fr); gap: 4%; padding-bottom: 1.6% }
-.file-slide-image { display: block; min-width: 0; width: 100%; object-fit: contain; background: var(--file-edge) }
-.file-slide-side-photo { min-height: 0; height: 100%; padding: 2%; border-radius: .2em }
+.file-slide-body { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: 0 }
+.file-slide-has-photo .file-slide-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3% }
+.file-slide-text { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain }
+.file-slide-photo-frame { position: relative; min-width: 0; min-height: 0; overflow: hidden }
+.file-slide-image { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: center }
 .file-slide-cover.file-slide-has-photo { background: linear-gradient(90deg, var(--file-dark) 0 53%, var(--file-darkCard) 53%) }
-.file-slide-cover-photo { position: absolute; inset: 8% 3.6% 8% auto; width: 41.8%; height: 84%; background: var(--file-darkCard) }
+.file-slide .file-slide-cover-frame { position: absolute; inset: 8% 3.6% 8% auto; width: 41.8% }
 .file-slide-cover.file-slide-has-photo .file-slide-cover-content { max-width: 50% }
-.file-slide-has-photo .file-slide-items { display: block; list-style: disc; padding-inline-start: 1em }
+.file-slide-has-photo .file-slide-items { padding-inline-start: 1em; font-size: clamp(.49rem, 2.7cqi, 1.32rem) }
 .file-slide-cards .file-slide-count-1 { grid-template-columns: minmax(0, 1fr) }
-.file-slide-cards .file-slide-items:has(.file-slide-card-with-photo) { height: 100%; grid-auto-rows: minmax(0, 1fr) }
+.file-slide-cards .file-slide-items:has(.file-slide-card-with-photo) { height: 100%; grid-auto-rows: minmax(0, 1fr); font-size: clamp(.47rem, 2.65cqi, 1.32rem) }
 .file-slide-cards .file-slide-card-with-photo { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: .45em; min-height: 0; overflow: hidden }
-.file-slide-card-photo { height: 100%; min-height: 0; padding: 3%; border-radius: .2em }
-.file-slide-card-with-photo .file-slide-card-caption { font-size: .79em; min-width: 0; line-height: 1.2 }
+.file-slide-card-with-photo .file-slide-card-caption { font-size: .83em; min-width: 0; min-height: 0; line-height: 1.2; overflow: auto; overscroll-behavior: contain }
 .file-photo-credits { padding: .5rem .65rem; color: var(--muted); font-size: .79rem; overflow-wrap: anywhere }
 .file-photo-credits summary { color: var(--mint); cursor: pointer }
 .file-photo-credits ul { margin: .4rem 0 0; padding-inline-start: 1rem }

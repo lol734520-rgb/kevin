@@ -114,10 +114,7 @@ async function powerpoint(layout, media) {
     label(sheet.title, {x: .9, y: .57, w: 11.4, h: .94, fontSize: 31, bold: true, color: theme.dark});
     rectangle(.68, 6.84, 11.97, .025, theme.edge);
     label(String(index + 1).padStart(2, "0"), {x: 11.95, y: 6.94, w: .65, h: .25, align: "right", fontSize: 12, color: theme.muted});
-    if (mainPhoto) {
-      rectangle(7.1, 1.83, 5.45, 4.65, theme.edge);
-      picture(mainPhoto, 7.22, 1.95, 5.21, 4.41);
-    }
+    if (mainPhoto) picture(mainPhoto, 6.93, 1.77, 5.7, 4.77);
     if (sheet.type === "table") {
       slide.addTable(sheet.rows.map((row, rowIndex) => row.map((text) => ({text, options: {
         fill: {color: rowIndex === 0 ? theme.dark : rowIndex % 2 ? "FFFFFF" : theme.edge},
@@ -135,8 +132,7 @@ async function powerpoint(layout, media) {
         const photo = itemPhotos.get(i);
         if (photo) {
           const imageWidth = (cardWidth - .32) * .41;
-          rectangle(x + .12, y + .12, imageWidth, height - .24, theme.edge);
-          picture(photo, x + .17, y + .17, imageWidth - .1, height - .34);
+          picture(photo, x + .12, y + .12, imageWidth, height - .24);
           const textX = x + imageWidth + .3, textWidth = cardWidth - imageWidth - .49;
           if (item.label) label(item.label, {x: textX, y: y + .2, w: textWidth, h: .39, fontSize: 17, bold: true, color: theme.dark});
           label(item.text, {x: textX, y: y + (item.label ? .65 : .26), w: textWidth,
@@ -149,10 +145,11 @@ async function powerpoint(layout, media) {
           h: height - (item.label ? 1.16 : .72), fontSize: 19, valign: "top", color: theme.ink});
       }
     } else {
+      const row = mainPhoto ? Math.min(1.65, 4.77 / sheet.items.length) : 1.13;
       for (const [i, item] of sheet.items.entries()) {
-        const y = 1.85 + i * 1.13;
+        const y = 1.85 + i * row;
         rectangle(.86, y + .12, .09, .09, theme.accent);
-        label([item.label, item.text].filter(Boolean).join(" — "), {x: 1.14, y, w: mainPhoto ? 5.7 : 11, h: .92, fontSize: 20, valign: "top", color: theme.ink});
+        label([item.label, item.text].filter(Boolean).join(" — "), {x: 1.14, y, w: mainPhoto ? 5.45 : 11, h: row - .17, fontSize: 20, valign: "top", color: theme.ink});
       }
     }
   }
