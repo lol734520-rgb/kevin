@@ -592,10 +592,12 @@ function openMessageActions(box) {
   const entry = messageData.get(box);
   if (!entry?.text || $("message-actions").open) return;
   actionMessage = entry;
+  $("message-preview").textContent = (box.querySelector(".entry-content").innerText || entry.text).trim().slice(0, 240);
   $("action-edit").hidden = entry.speaker !== "user";
   $("action-edit").disabled = busy;
   $("action-speak").hidden = entry.speaker !== "assistant";
   $("action-download").hidden = entry.speaker !== "assistant";
+  $("action-download-label").textContent = "Скачать ." + (Object.hasOwn(FILE_FORMATS, entry.format) ? entry.format : "txt");
   $("message-actions").showModal();
 }
 
@@ -842,20 +844,34 @@ function cancelPress() {
   if (press) clearTimeout(press.timer);
   press = null;
 }
+function messageTarget(target) {
+  if (!(target instanceof Element) || target.closest("a, button, summary, pre, code")) return null;
+  return target.closest(".entry.user, .entry.assistant");
+}
 $("messages").addEventListener("pointerdown", (event) => {
-  if (event.pointerType === "mouse" || !event.isPrimary || event.target.closest("a, button, summary, pre")) return;
-  const box = event.target.closest(".entry.user, .entry.assistant");
+  if (event.pointerType === "mouse" || !event.isPrimary) return;
+  const box = messageTarget(event.target);
   if (!box) return;
   cancelPress();
-  press = {x: event.clientX, y: event.clientY, timer: setTimeout(() => {
+  press = {id: event.pointerId, x: event.clientX, y: event.clientY, timer: setTimeout(() => {
     openMessageActions(box);
     cancelPress();
   }, 520)};
 });
-$("messages").addEventListener("pointermove", (event) => {
-  if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) cancelPress();
+$("messages").addEventListener("contextmenu", (event) => {
+  const box = messageTarget(event.target);
+  if (!box || !messageData.get(box)?.text || window.getSelection()?.toString()) return;
+  event.preventDefault();
+  cancelPress();
+  openMessageActions(box);
 });
-for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, cancelPress);
+window.addEventListener("pointermove", (event) => {
+  if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) cancelPress();
+});
+for (const type of ["pointerup", "pointercancel"]) {
+  window.addEventListener(type, (event) => { if (press?.id === event.pointerId) cancelPress(); });
+}
+$("scroll").addEventListener("scroll", cancelPress, {passive: true});
 $("web-search").addEventListener("click", () => {
   searchEnabled = !searchEnabled;
   update();

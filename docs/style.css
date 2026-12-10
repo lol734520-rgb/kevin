@@ -94,9 +94,46 @@ main { min-width: 0; height: 100dvh; display: grid; grid-template-rows: 67px min
 .rich-answer blockquote { margin: .55em 0; padding-inline-start: .7em; border-inline-start: 2px solid #91efcc80; color: var(--muted) }
 .rich-answer hr { border: 0; border-top: 1px solid var(--line); margin: .72em 0 }
 .entry-download { margin-top: .55em; max-width: 100%; white-space: normal }
-.file-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem }
-.file-attach { width: 100%; margin-top: .75rem; white-space: normal; text-align: center }
 .format-chip { min-height: 2rem; margin: .25rem .25rem .05rem; font-size: .8rem }
+.action-dialog { width: min(28rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.15rem; border-color: #3b465c; background: #1d2232; overflow-y: auto }
+.action-dialog-top { margin-bottom: .85rem }
+.action-dialog-top h2 { min-width: 0; overflow-wrap: anywhere }
+.action-dialog-top .dismiss { flex-shrink: 0; color: var(--muted) }
+.action-dialog h3 { font-size: .95rem; margin: 1rem 0 .55rem }
+.file-attach { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .7rem;
+  width: 100%; min-height: 4.1rem; padding: .65rem .75rem; border: 1px solid #4e8d7c; border-radius: .8rem;
+  text-align: start; color: var(--text); background: #243d38; white-space: normal; overflow-wrap: anywhere }
+.file-attach:hover { background: #2e4a43 }
+.file-attach strong, .file-attach small { display: block }
+.file-attach small { margin-top: .18rem; color: #b6d2c8; font-size: .8rem }
+.file-privacy { margin: .55rem .1rem 0; font-size: .81rem }
+.office-actions, .text-actions { display: grid; gap: .45rem }
+.office-actions { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.text-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: .45rem }
+.office-actions .button, .text-actions .button { min-width: 0; white-space: normal; overflow-wrap: anywhere; padding-inline: .35rem }
+.office-actions .button { flex-direction: column; align-items: start; justify-content: center; gap: .15rem; min-height: 3.2rem; padding-inline: .65rem }
+.office-actions small { color: var(--muted); font-size: .75rem; font-weight: 500 }
+.message-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  overflow-wrap: anywhere; margin: 0 0 .7rem; padding: .55rem .7rem; border-inline-start: 2px solid #84d9bf;
+  border-radius: .35rem; background: #171d2a; font-size: .85rem }
+.message-menu { display: grid; border: 1px solid #364156; border-radius: .8rem; background: #222939; overflow: hidden }
+.message-menu button { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; min-height: 48px;
+  gap: .7rem; padding: .43rem .65rem; border: 0; text-align: start; color: var(--text);
+  background: transparent; overflow-wrap: anywhere }
+.message-menu button:not([hidden]) ~ button:not([hidden]) { border-top: 1px solid #364156 }
+.message-menu button:not(:disabled):is(:hover,:active) { background: #303c50 }
+.message-menu button:focus-visible { outline-offset: -3px }
+.menu-icon { position: relative; display: inline-grid; place-items: center; width: 1.9rem; height: 1.9rem;
+  border-radius: .55rem; background: #304050; color: #b3ebd9; line-height: 1 }
+.file-attach .menu-icon { background: #395c4f; color: var(--mint); width: 2.2rem; height: 2.2rem }
+.attach-icon::before, .attach-icon::after { content: ""; grid-area: 1 / 1; width: .86rem; height: 2px; background: currentColor; border-radius: 2px }
+.attach-icon::after { transform: rotate(90deg) }
+.copy-icon::before, .copy-icon::after { content: ""; position: absolute; width: .54rem; height: .63rem; border: 1.4px solid currentColor; border-radius: .13rem }
+.copy-icon::before { transform: translate(-2px, -2px) }
+.copy-icon::after { transform: translate(2px, 2px); background: #304050 }
+.edit-icon::before { content: ""; width: .73rem; height: .2rem; border-radius: 2px; background: currentColor; transform: rotate(-45deg) }
+.sound-icon, .download-icon { font: 1.15rem/1 system-ui, sans-serif }
+.download-icon::after { content: ""; position: absolute; bottom: .4rem; width: .68rem; height: 1px; border-radius: 1px; background: currentColor }
 .composer-area { flex: 0 0 auto; width: min(100%, 50rem); margin: 0 auto; padding: .75rem 1.2rem 1rem }
 .composer { border: 1px solid #434c63; background: #1c2030; border-radius: 1.15rem; padding: .65rem .7rem; box-shadow: 0 6px 26px #00000029 }
 .composer:focus-within { border-color: #6fae9f }
@@ -206,7 +243,6 @@ dialog { max-height: calc(100dvh - 2rem); overflow-y: auto }
 .compact-layout .icon-action { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border-radius: .74rem }
 .compact-layout .icon-action .action-label { display: none }
 .compact-layout .action-icon { display: inline-grid; position: relative; place-items: center; width: 1.17rem; height: 1.17rem; line-height: 1 }
-.compact-layout .attach-icon { font-size: 1.42rem; font-weight: 520 }
 .compact-layout .settings-icon { font: 1.24rem/1 "Segoe UI Symbol", system-ui, sans-serif }
 .compact-layout .install-icon { height: 1rem; font-size: 1.05rem; border-bottom: 1.5px solid currentColor }
 .compact-layout .stop-icon::before { content: ""; width: .68rem; height: .68rem; border-radius: .12rem; background: currentColor }
@@ -221,6 +257,10 @@ dialog { max-height: calc(100dvh - 2rem); overflow-y: auto }
 .compact-layout .messages { gap: .65rem }
 .compact-layout .entry { max-width: 92%; padding: .68rem .82rem }
 .compact-layout .entry-action { min-width: 44px; min-height: 34px; margin: -.25rem -.3rem -.25rem 0 }
+.android .entry-action:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0;
+  margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%) }
+.android .entry-content { -webkit-touch-callout: none; user-select: none }
+.android .entry-content :is(a,pre,code) { -webkit-touch-callout: default; user-select: text }
 .compact-layout .welcome { margin-top: .25rem }
 .compact-layout .orbit { transform: scale(.85); margin-bottom: .5rem }
 .compact-layout .composer-area { padding: .45rem clamp(.55rem, 3vw, 1.2rem) max(.52rem, env(safe-area-inset-bottom)) }
@@ -243,6 +283,10 @@ dialog { max-height: calc(100dvh - 2rem); overflow-y: auto }
 .compact-layout .hint:empty { display: none }
 .compact-layout dialog { width: min(28rem, calc(100vw - 1.3rem)); padding: .9rem; overscroll-behavior: contain }
 .compact-layout dialog .dismiss { width: 44px; height: 44px }
+.compact-layout .action-dialog { inset: auto 0 0; width: min(100%, 33rem); max-width: none; max-height: min(84dvh, 36rem); margin: 0 auto;
+  border-radius: 1.15rem 1.15rem 0 0; padding: .85rem max(.9rem, env(safe-area-inset-right))
+    max(1rem, env(safe-area-inset-bottom)) max(.9rem, env(safe-area-inset-left)) }
+.compact-layout :is(.action-dialog button,#attach) { -webkit-tap-highlight-color: transparent }
 @media (max-width: 620px) {
   .compact-layout .suggestions button { padding: .64rem; grid-template-columns: 1.5rem 1fr; gap: .2rem .35rem }
   .compact-layout .suggestion-icon { width: 1.4rem; height: 1.55rem }

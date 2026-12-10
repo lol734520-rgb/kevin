@@ -91,7 +91,7 @@
               <div class="composer-bar">
                 <div class="compose-tools">
                   <button type="button" class="button secondary icon-action" id="attach" aria-label="Файлы и фото" title="Файлы и фото" aria-haspopup="dialog" hidden>
-                    <span class="action-icon attach-icon" aria-hidden="true">+</span><span class="action-label" aria-hidden="true">Файлы</span>
+                    <span class="action-icon attach-icon" aria-hidden="true"></span><span class="action-label" aria-hidden="true">Файлы</span>
                   </button>
                   <button type="button" class="button secondary icon-action" id="web-search" aria-label="Поиск в интернете" title="Поиск в интернете" aria-pressed="false" aria-controls="search-options" hidden>
                     <span class="action-icon search-icon" aria-hidden="true"></span><span class="action-label" aria-hidden="true">Поиск в интернете</span>
@@ -115,32 +115,38 @@
       </div>
     </main>
   </div>
-  <dialog id="files-dialog" aria-labelledby="files-title">
-    <div class="dialog-top">
+  <dialog id="files-dialog" class="action-dialog" aria-labelledby="files-title">
+    <div class="dialog-top action-dialog-top">
       <h2 id="files-title">Файлы</h2>
       <button type="button" class="dismiss" data-close-dialog="files-dialog" aria-label="Закрыть">×</button>
     </div>
-    <button type="button" class="button primary file-attach" id="pick-file">Прикрепить PDF, Word, PowerPoint или фото</button>
-    <p>Кевин читает текст документов. В запрос отправляется извлечённый текст.</p>
-    <h3>Создать файл из ответа</h3>
-    <div class="file-actions">
-      <button type="button" class="button secondary" data-create-format="docx">Word</button>
-      <button type="button" class="button secondary" data-create-format="pptx">PowerPoint</button>
+    <button type="button" class="file-attach" id="pick-file" aria-describedby="file-privacy">
+      <span class="menu-icon attach-icon" aria-hidden="true"></span>
+      <span><strong>Прикрепить файл</strong><small>PDF, Word, PowerPoint или фото</small></span>
+    </button>
+    <p class="file-privacy" id="file-privacy">Из документа в чат отправляется извлечённый текст.</p>
+    <h3>Создать файл</h3>
+    <div class="office-actions">
+      <button type="button" class="button secondary" data-create-format="docx"><span>Word</span><small>.docx</small></button>
+      <button type="button" class="button secondary" data-create-format="pptx"><span>PowerPoint</span><small>.pptx</small></button>
+    </div>
+    <div class="text-actions">
       <button type="button" class="button secondary" data-create-format="csv">CSV</button>
       <button type="button" class="button secondary" data-create-format="md">Markdown</button>
       <button type="button" class="button secondary" data-create-format="txt">TXT</button>
     </div>
   </dialog>
-  <dialog id="message-actions" aria-labelledby="message-actions-title">
-    <div class="dialog-top">
-      <h2 id="message-actions-title">Сообщение</h2>
+  <dialog id="message-actions" class="action-dialog" aria-labelledby="message-actions-title">
+    <div class="dialog-top action-dialog-top">
+      <h2 id="message-actions-title">Действия с сообщением</h2>
       <button type="button" class="dismiss" data-close-dialog="message-actions" aria-label="Закрыть">×</button>
     </div>
-    <div class="file-actions">
-      <button type="button" class="button secondary" id="action-copy">Скопировать</button>
-      <button type="button" class="button secondary" id="action-speak">Озвучить</button>
-      <button type="button" class="button secondary" id="action-edit">Изменить и отправить</button>
-      <button type="button" class="button secondary" id="action-download">Скачать TXT</button>
+    <p id="message-preview" class="message-preview" dir="auto"></p>
+    <div class="message-menu">
+      <button type="button" id="action-copy"><span class="menu-icon copy-icon" aria-hidden="true"></span>Скопировать</button>
+      <button type="button" id="action-speak"><span class="menu-icon sound-icon" aria-hidden="true">♪</span>Озвучить</button>
+      <button type="button" id="action-edit"><span class="menu-icon edit-icon" aria-hidden="true"></span>Изменить и отправить</button>
+      <button type="button" id="action-download"><span class="menu-icon download-icon" aria-hidden="true">↓</span><span id="action-download-label">Скачать TXT</span></button>
     </div>
   </dialog>
   <dialog id="history-dialog">
